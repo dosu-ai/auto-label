@@ -32,6 +32,89 @@ tools:
     max-patch-size: 131072
     allowed-extensions: [".jsonl"]
 
+# Deterministic BM25 prefilter over the feedback store, run inside the agent job
+# after repo-memory is cloned and before the model executes. Does nothing unless
+# the store holds MIN_STORE+ entries, so cold-start behavior is unchanged. Writes
+# ranked candidates to /tmp/gh-aw/agent/ (uploaded as a run artifact) so
+# retrieval is inspectable per run. Constants (MIN_STORE, TOP_K) live here.
+pre-agent-steps:
+  - name: BM25 prefilter of feedback examples
+    run: |
+      python3 <<'SCRIPT'
+      import json, math, os, re, sys
+
+      MIN_STORE = 31   # prefilter only when the store has more entries than this - 1
+      TOP_K = 25       # candidates handed to the agent
+
+      def bail(msg):
+          print(f"BM25 prefilter: {msg} - skipping (agent reads raw store)")
+          sys.exit(0)
+
+      event_path = os.environ.get("GITHUB_EVENT_PATH")
+      if not event_path or not os.path.exists(event_path):
+          bail("no event payload")
+      with open(event_path) as f:
+          event = json.load(f)
+      if event.get("label"):
+          bail("label event (feedback mode)")
+      if event.get("pull_request"):
+          ctype, item = "pull_request", event["pull_request"]
+      elif event.get("issue"):
+          ctype, item = "issue", event["issue"]
+      else:
+          bail("no issue or pull_request in payload")
+
+      query = (item.get("title") or "") + "\n" + (item.get("body") or "")
+      store = f"/tmp/gh-aw/repo-memory/default/feedback-{ctype}.jsonl"
+      if not os.path.exists(store):
+          bail(f"no store at {store}")
+      entries = []
+      with open(store) as f:
+          for line in f:
+              line = line.strip()
+              if line:
+                  try:
+                      entries.append(json.loads(line))
+                  except json.JSONDecodeError:
+                      pass
+      if len(entries) < MIN_STORE:
+          bail(f"store has only {len(entries)} entries")
+
+      def tokens(s):
+          return re.findall(r"[a-z0-9_]+", s.lower())
+
+      docs = [tokens(e.get("content", "")) for e in entries]
+      q = set(tokens(query))
+      N = len(docs)
+      avgdl = sum(len(d) for d in docs) / max(N, 1)
+      df = {}
+      for d in docs:
+          for t in set(d):
+              df[t] = df.get(t, 0) + 1
+      k1, b = 1.5, 0.75
+      scored = []
+      for e, d in zip(entries, docs):
+          tf = {}
+          for t in d:
+              tf[t] = tf.get(t, 0) + 1
+          s = 0.0
+          for t in q:
+              if t not in tf:
+                  continue
+              idf = math.log(1 + (N - df[t] + 0.5) / (df[t] + 0.5))
+              s += idf * tf[t] * (k1 + 1) / (tf[t] + k1 * (1 - b + b * len(d) / avgdl))
+          if s > 0:
+              scored.append((s, e))
+      scored.sort(key=lambda x: -x[0])
+      top = [dict(e, bm25_score=round(s, 2)) for s, e in scored[:TOP_K]]
+      os.makedirs("/tmp/gh-aw/agent", exist_ok=True)
+      out = "/tmp/gh-aw/agent/example-candidates.jsonl"
+      with open(out, "w") as f:
+          for e in top:
+              f.write(json.dumps(e) + "\n")
+      print(f"BM25 prefilter: ranked {len(entries)} entries -> {len(top)} candidates at {out}")
+      SCRIPT
+
 safe-outputs:
   add-labels:
     max: 5
@@ -75,7 +158,7 @@ section when changing policy (keep the names unchanged in later steps).
 | --------- | ------- | ------- |
 | `excluded-labels` | Labels never applied and never learned from. Matching is case-insensitive and by substring (an entry `stale` also excludes `Stale` and `stale-bot`) | `stale`, `help wanted`, `agentic-workflows` |
 | `max-examples` | Maximum past corrections used as few-shot examples per prediction | 15 |
-| `retrieval-window` | Only the newest N feedback entries are considered when selecting examples | 100 |
+| `retrieval-window` | Only the newest N feedback entries are considered when selecting examples without a prefilter (with the BM25 prefilter active, the whole store is ranked instead) | 100 |
 | `max-example-length` | Maximum characters of item content stored per feedback entry | 2000 |
 | `max-feedback-entries` | Maximum feedback entries stored per content type (oldest dropped first; a storage bound, not the retrieval window) | 400 |
 | `max-prediction-entries` | Maximum prediction records kept (oldest dropped first) | 2000 |
@@ -139,18 +222,29 @@ If no candidate labels remain, call the `noop` safe output and stop.
 
 ### Step 3: Select similar past corrections
 
-Read the feedback file for this content type (`feedback-issue.jsonl` for issues,
-`feedback-pull_request.jsonl` for pull requests) from repo-memory. If the file
-does not exist or is empty, skip to Step 4 with no examples.
+**Prefiltered candidates**: first check for
+`/tmp/gh-aw/agent/example-candidates.jsonl`. If it exists, a deterministic
+lexical (BM25) prefilter has already ranked the entire feedback store against
+this item — use that file as your retrieval window instead of reading the raw
+store, and do not also read the raw feedback file. Each line carries a
+`bm25_score` field: higher means more lexical overlap, and the ranking is a
+hint, not ground truth — you still select up to `max-examples` from it and
+apply both filters below.
 
-**Cold start**: if the file holds `max-examples` or fewer entries, use all of them
-as examples and skip the selection below.
+If the candidates file does not exist, read the feedback file for this content
+type (`feedback-issue.jsonl` for issues, `feedback-pull_request.jsonl` for pull
+requests) from repo-memory. If that file does not exist or is empty, skip to
+Step 4 with no examples.
+
+**Cold start**: if the (unprefiltered) file holds `max-examples` or fewer
+entries, use all of them as examples and skip the selection below.
 
 Otherwise, consider only the newest `retrieval-window` entries (the file is
-append-ordered, so the last lines are the newest). From those, select up to
-`max-examples` whose content is most similar to the current item — same component,
-same symptom, same topic, same kind of request. Judge similarity on the substance
-of the content, not superficial formatting. Apply both filters:
+append-ordered, so the last lines are the newest). From those — or from the
+prefiltered candidates — select up to `max-examples` whose content is most
+similar to the current item — same component, same symptom, same topic, same
+kind of request. Judge similarity on the substance of the content, not
+superficial formatting. Apply both filters:
 
 - **Skip near-duplicates**: if an entry's content is essentially identical to the
   current item, do not use it (suspicious data).

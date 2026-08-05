@@ -29,7 +29,7 @@ It is an open-source replication of [Dosu](https://dosu.dev)'s hosted auto-label
 
 One workflow, two modes, selected by the triggering event:
 
-1. **Labeling mode** (issue/PR `opened`): the agent reads the item (title, body, and for PRs the changed files + a diff summary), builds a table of your repo's labels, pulls the most similar past corrections from the memory branch as few-shot examples, predicts labels (reasoning group-by-group when the label set is large and prefix-structured), self-checks to prune redundant or orphaned labels, and applies the result via the `add-labels` safe output. It records what it applied in `predictions.jsonl`.
+1. **Labeling mode** (issue/PR `opened`): the agent reads the item (title, body, and for PRs the changed files + a diff summary), builds a table of your repo's labels, pulls the most similar past corrections from the memory branch as few-shot examples, predicts labels (reasoning group-by-group when the label set is large and prefix-structured), self-checks to prune redundant or orphaned labels, and applies the result via the `add-labels` safe output. It records what it applied in `predictions.jsonl`. Once the store outgrows ~30 entries, a deterministic BM25 prefilter (a `pre-agent-steps:` script, zero model cost) ranks the entire store against the new item and hands the agent the top 25 candidates — relevance beats recency, prompt tokens stay flat as the store grows, and the ranked candidates land in the run artifacts so retrieval is inspectable.
 2. **Feedback mode** (issue/PR `labeled`/`unlabeled` by a human): if the item is one the workflow previously labeled, the agent snapshots the item's *current* labels — removed labels are gone, added labels are present, kept labels are reinforced — and upserts that as the ground-truth entry for the item in `feedback-issue.jsonl` or `feedback-pull_request.jsonl`.
 
 All three files live on a `memory/auto-label` branch in your repository (managed by gh-aw's [repo-memory](https://github.github.com/gh-aw/reference/repo-memory/)), so the learning is per-repo by construction, inspectable with `git log`, and resettable by deleting the branch.
@@ -138,7 +138,7 @@ To migrate by hand, follow [`dosu_migration.md`](dosu_migration.md) directly.
 | Label set | Selected in Agent settings | All repo labels minus `excluded-labels` (markdown body); optionally pin `allowed:` (frontmatter) |
 | Labeling guidelines | Agent settings guidelines | `<repository_guidelines>` block in the markdown body |
 | Correction storage | `auto_label_feedback` Postgres table, upserted by item URL | JSONL on the `memory/auto-label` branch, upserted by item URL |
-| Example retrieval | Newest 100 corrections → `text-embedding-ada-002` cosine similarity → top 15 (>0.69, dedup >0.98); all of them when ≤15 exist | Newest 100 corrections → agent selects up to 15 most similar in-context, skipping near-duplicates and unrelated entries; all of them when ≤15 exist |
+| Example retrieval | Newest 100 corrections → `text-embedding-ada-002` cosine similarity → top 15 (>0.69, dedup >0.98); all of them when ≤15 exist | Small stores (≤30): agent reads the raw store. Larger stores: a deterministic BM25 prefilter ranks the whole store → top 25 candidates → agent selects up to 15 most similar in-context, skipping near-duplicates and unrelated entries |
 | "Bot was active here" check | GraphQL timeline query for bot `LabeledEvent`s | `predictions.jsonl` lookup (cheaper, no extra API call) |
 | Learning scope | Per deployment | Per repository (structural — the branch lives in the repo) |
 
