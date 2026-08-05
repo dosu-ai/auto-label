@@ -180,3 +180,7 @@ Feedback history is not exported from Dosu; the workflow starts learning fresh f
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE).
+
+## Uninstall
+
+Delete `.github/workflows/auto-label.md` and `.github/workflows/auto-label.lock.yml`, commit, and optionally delete the `memory/auto-label` branch to remove the learned corrections.
