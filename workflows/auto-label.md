@@ -26,7 +26,7 @@ permissions:
 
 tools:
   github:
-    toolsets: [issues, pull_requests]
+    toolsets: [issues, pull_requests, labels]
   repo-memory:
     max-file-size: 1048576
     max-patch-size: 131072
