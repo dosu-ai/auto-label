@@ -58,10 +58,13 @@ The triggering item (exactly one is set): issue number
 `${{ github.event.issue.number }}`, pull request number
 `${{ github.event.pull_request.number }}`.
 
-**Mode selection**: if the changed label id above is empty, the item was just
-opened — run in Labeling mode. If it is set, a label was added or removed — run in
-Feedback mode. (Which of the two it was does not matter: feedback always snapshots
-the item's current labels.)
+**Mode selection**: if the changed label id above is a number, a label was added
+or removed — run in Feedback mode. If it is empty or still shows raw
+dollar-brace placeholder text instead of a value (that just means the event
+carried no label), the item was just opened — run in Labeling mode. The same
+applies to the item numbers above: raw placeholder text means that field is not
+set for this event. (Whether the label was added or removed does not matter:
+feedback always snapshots the item's current labels.)
 
 ## Configuration
 
@@ -222,11 +225,14 @@ one-line reason and stop.
 2. **We labeled this item**: read `predictions.jsonl` from repo-memory. If the
    triggering item's html url has no entry, stop — we only learn from corrections
    to our own predictions.
-3. **Relevant label**: resolve the changed label id
-   (`${{ github.event.label.id }}`) to its name by listing the repository's labels
-   with the GitHub tools. If the name matches `excluded-labels` (case-insensitive
-   substring), stop. If the id no longer resolves (the label was deleted),
-   continue — the snapshot below is still valid.
+3. **Relevant label** (best-effort): identify which label changed by comparing
+   the item's current labels against our prediction entry's labels. Note the
+   changed label id above is a numeric REST id, while the label tools may return
+   GraphQL node ids — do not try to match those against each other. If exactly
+   one label differs and its name matches `excluded-labels` (case-insensitive
+   substring), stop. If you cannot determine the changed label confidently,
+   skip this gate and continue — the snapshot below filters excluded labels
+   anyway, so the worst case is a harmless refresh of the entry.
 
 If all gates pass, record the correction:
 
