@@ -192,6 +192,11 @@ code blocks, so run summaries render correctly):
 - Prediction entry:
   `{"url": "<html url of the item>", "type": "issue|pull_request", "labels": ["<labels this workflow applied>"]}`
 
+To append a prediction entry, use a shell append (for example
+`echo '<json>' >> <file>`) rather than rewriting the file — it is faster and
+cannot clobber concurrent entries. Rewrite a file only for feedback upserts and
+trims, where you must modify existing lines.
+
 ## Labeling mode (item opened)
 
 ### Step 1: Read the item
