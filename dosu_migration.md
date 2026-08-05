@@ -204,9 +204,23 @@ If a run fails, inspect it with `gh aw logs` / `gh aw audit` and recheck the sec
 
 ### Step 8 — Turn off Dosu's auto-labelling
 
-Tell the user to disable auto-labelling in their Dosu Agent settings (for both issues
-and PRs) so the two systems don't label the same items. Leaving both on double-labels
-new items and pollutes both systems' feedback.
+Tell the user to disable Dosu's auto-labelling for this repository so the two systems
+don't label the same items — leaving both on double-labels new items and pollutes both
+systems' feedback. Auto-labeling is configured per Agent
+([Dosu's docs](https://app.dosu.dev/documents/19023667-75d8-48b4-ae7c-dff60fdb7219)):
+
+1. In [app.dosu.dev](https://app.dosu.dev), open **Agents** and select the GitHub
+   Agent for the repository.
+2. In the **Issues** settings, disable **Auto-Label Issues**.
+3. In the **Pull Requests** settings, disable **Auto-Label Pull Requests**.
+   (Deselecting every allowed label has the same effect as disabling.)
+
+Disabling auto-labeling also stops Dosu's correction capture for the repo. Two
+adjacent Dosu PR features are **not** replaced by this workflow and have their own
+toggles — leave them per the user's preference:
+
+- **Add Size Labels** (`size:XS`–`size:XXL` by diff size)
+- **Add LGTM Label** (applied after an approving review)
 
 ---
 

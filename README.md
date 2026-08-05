@@ -132,6 +132,8 @@ off Dosu's auto-labelling for this repo.
 
 To migrate by hand, follow [`dosu_migration.md`](dosu_migration.md) directly.
 
+**Turning off Dosu's auto-labelling** (so the two systems don't label the same items): auto-labeling is configured per Agent in the Dosu app. In [app.dosu.dev](https://app.dosu.dev), open **Agents**, select the GitHub Agent for the repository, then disable **Auto-Label Issues** (in the Issues settings) and **Auto-Label Pull Requests** (in the Pull Requests settings) — or deselect every allowed label, which has the same effect. Disabling auto-labeling also stops Dosu's correction capture for the repo. Note the PR **Add Size Labels** and **Add LGTM Label** toggles are separate Dosu features that this workflow does not replace — leave them as you like. See [Dosu's auto-labeling docs](https://app.dosu.dev/documents/19023667-75d8-48b4-ae7c-dff60fdb7219).
+
 | Concept | Dosu hosted | auto-label |
 | --- | --- | --- |
 | Model | Claude Haiku 4.5 | Claude Haiku (default; engine configurable) |
