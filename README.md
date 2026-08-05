@@ -9,19 +9,22 @@ It is an open-source replication of [Dosu](https://dosu.dev)'s hosted auto-label
 - Labels new issues and PRs from your repository's existing label set (with descriptions)
 - Prefers specific labels, prefers fewer labels, applies none when unsure
 - Records human label corrections to a `memory/auto-label` git branch in your repo
-- Selects few-shot examples from the newest 100 corrections, up to 15 per prediction (all of them during cold start)
+- Uses up to 15 corrections as few-shot examples per prediction — the whole store during cold start, and once the store outgrows ~30 entries, a zero-cost BM25 prefilter ranks all of it and hands the agent the top 25 candidates
 - Only learns from corrections to items it labeled itself, and ignores bot label changes
 - Write volume is capped by compiled `safe-outputs` (`add-labels` → `max:`, default 5 per item)
+- Measured on this repo with Haiku: ~$0.10 and ~35s of model time per run (total wall time ~4–5 min, mostly Actions overhead)
 
 ## Table of contents
 
 - [How the learning works](#how-the-learning-works)
+- [How a run executes](#how-a-run-executes)
 - [Repository layout](#repository-layout)
 - [Installation](#installation)
 - [Migrating from Dosu's auto-labelling](#migrating-from-dosus-auto-labelling)
 - [Customization](#customization)
 - [Security notes](#security-notes)
 - [Tips](#tips)
+- [Uninstall](#uninstall)
 - [Additional Resources](#additional-resources)
 - [License](#license)
 
@@ -37,7 +40,26 @@ All three files live on a `memory/auto-label` branch in your repository (managed
 Two details you get for free from GitHub Actions:
 
 - Labels applied by the workflow itself (via the default `GITHUB_TOKEN`) don't trigger new workflow runs, so the bot never learns from its own actions.
-- Concurrency is grouped per issue/PR number, so rapid label changes on one item collapse into the latest run, and the per-item upsert keeps the store consistent.
+- Concurrency is grouped per issue/PR number, so rapid label changes on one item collapse into the latest run, and the per-item upsert keeps the store consistent. Adding five labels at once fires five runs, but the group cancels all except the last — which snapshots all five labels in a single feedback entry anyway.
+
+## How a run executes
+
+The compiled `auto-label.lock.yml` is a six-job pipeline built around one invariant: **the AI never holds a write token**.
+
+| Job | Role |
+| --- | --- |
+| `activation` | Gate + prompt factory: role/fork checks, token-spend guardrail, renders the prompt |
+| `agent` | The AI, read-only: runs the BM25 prefilter, then Claude with read-only GitHub tools inside a network firewall. "Applying a label" just writes a request to an outputs file |
+| `detection` | An independent second model pass (same engine/model, no tools, never sees the original prompt) that scans the agent's output for prompt injection, exfiltration, or malicious content |
+| `safe_outputs` | The only job with `issues: write`: validates the agent's requests against the compiled caps/allowlists and executes the label API calls — only if `detection` passed |
+| `push_repo_memory` | Validates size/extension limits and commits the memory files to `memory/auto-label`, replaying onto the latest remote state if runs raced |
+| `conclusion` | Assembles the run summary (the "agentic conversation" view) |
+
+Notes for PR authors and maintainers:
+
+- On pull requests the jobs appear in the **PR checks** UI like CI. Don't add them to required checks — it's a labeler; an API hiccup shouldn't block merges.
+- The workflow deliberately does **not** trigger on `synchronize`, so pushing new commits to a PR doesn't burn another run — it labels once at open, then only reacts to label changes.
+- No-op runs (nothing to label, or a label change that isn't a learnable correction) are logged in the run summary but not reported as issues (`noop: report-as-issue: false`).
 
 ## Repository layout
 
@@ -154,6 +176,7 @@ Feedback history is not exported from Dosu; the workflow starts learning fresh f
 - **Markdown body:** takes effect on the next run — no recompile needed unless frontmatter changed
   - `## Configuration`: `excluded-labels` (never applied, never learned), `max-examples`, `retrieval-window`, `max-example-length`, storage caps
   - `<repository_guidelines>`: free-text labeling guidance, the equivalent of Dosu's per-repo guidelines
+- **BM25 prefilter tuning:** the constants live in the `pre-agent-steps:` script in frontmatter — `MIN_STORE` (31: below this the agent reads the raw store) and `TOP_K` (25 candidates). Edit and recompile. The script is stdlib-only Python; deleting the whole `pre-agent-steps:` block disables prefiltering entirely (the agent falls back to the newest `retrieval-window` entries)
 - **Pin the label set:** to hard-restrict which labels can ever be applied (enforced at infrastructure level, not just in the prompt), set `safe-outputs: add-labels: allowed: [bug, "area/*", ...]` in frontmatter and recompile
 - **Reset learning:** delete the `memory/auto-label` branch; the store starts fresh
 - **Edit with a coding agent:** tell your agent to use https://raw.githubusercontent.com/github/gh-aw/main/create.md as the base spec so the agent follows gh-aw formatting and safety, and reference `auto-label.md` as the file to update
@@ -161,15 +184,21 @@ Feedback history is not exported from Dosu; the workflow starts learning fresh f
 ## Security notes
 
 - The agent runs read-only; label writes go through gh-aw's sanitized [safe outputs](https://github.github.com/gh-aw/reference/safe-outputs/), and the workflow is instructed to treat issue/PR content strictly as data. Worst-case prompt injection from an issue body is a wrong label (capped at `max:` per item), not code execution or comment spam.
+- Every write is additionally gated by the `detection` job — an independent model pass that scans the agent's output for injection artifacts and exfiltration before `safe_outputs` or the memory push run (see [How a run executes](#how-a-run-executes)). Roughly a quarter of each run's model spend pays for this auditor.
 - Without `allowed:`, the `add-labels` safe output will create a label that doesn't exist if the agent hallucinates one — the prompt forbids selecting outside the repo's label table, but pinning `allowed:` makes it impossible.
 - PRs opened **from forks are skipped by default** (a gh-aw guard). To label fork PRs, uncomment `forks: ["*"]` under `pull_request:` in the frontmatter and recompile — see [fork support](https://github.github.com/gh-aw/reference/fork-support/) for the tradeoffs.
 - `roles: all` is required so issues opened by any user get labeled. Label-change (feedback) events still effectively require triage access, since GitHub only lets those users change labels.
 
 ## Tips
 
-- **Billing** — LLM usage is charged by your chosen engine (via `COPILOT_GITHUB_TOKEN`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` in repo secrets). Every new issue/PR and every human label change triggers a (small, Haiku-sized) run; cost scales with traffic and how much context is read. To inspect a run: **Actions** → the workflow run → the agent summary log. From your repo clone you can also use `gh aw logs` and `gh aw audit`.
-- **Inspect what it has learned** — `git fetch origin memory/auto-label && git show origin/memory/auto-label:feedback-issue.jsonl` (file layout is described in the workflow's *Memory files* section).
+- **Billing** — LLM usage is charged by your chosen engine (via `COPILOT_GITHUB_TOKEN`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` in repo secrets). Every new issue/PR and every human label change triggers a run; in testing on this repo each run cost ~$0.10 with Haiku (including the threat-detection pass) regardless of store size, since the BM25 prefilter keeps prompt tokens flat. To inspect a run: **Actions** → the workflow run → the agent summary log. From your repo clone you can also use `gh aw logs` and `gh aw audit`.
+- **Inspect what it has learned** — the correction records are ordinary files on the `memory/auto-label` branch (switch to it in the branch dropdown, or `git fetch origin memory/auto-label && git show FETCH_HEAD:feedback-issue.jsonl`). Every entry is a commit named after the workflow run that wrote it, so `git log` is a full audit trail. You can also edit the store by hand — delete a bad correction, or bulk-seed known-good examples.
+- **Inspect why examples were chosen** — when the BM25 prefilter ran, its ranked candidates (`example-candidates.jsonl`, with scores) are uploaded in the run's `agent` artifact, and the agent cites the scores in its reasoning in the run summary.
 - **It won't fight you** — the workflow never removes labels and never re-labels an item after opening, so human labeling always wins; corrections are absorbed silently into the store.
+
+## Uninstall
+
+Delete `.github/workflows/auto-label.md` and `.github/workflows/auto-label.lock.yml`, commit, and optionally delete the `memory/auto-label` branch to remove the learned corrections.
 
 ## Additional Resources
 
