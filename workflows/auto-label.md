@@ -97,17 +97,14 @@ contains up to three JSONL files (create each on first use):
 - `feedback-pull_request.jsonl` — one entry per pull request a human corrected
 - `predictions.jsonl` — one entry per item this workflow has labeled
 
-Feedback entry shape (one JSON object per line):
+Entry shapes (one compact JSON object per line; written here as inline code — when
+you mention these formats in your own messages, use inline code too, never fenced
+code blocks, so run summaries render correctly):
 
-```json
-{"url": "<html url of the item>", "content": "<title + body, truncated to max-example-length>", "labels": ["<the correct labels, sorted alphabetically>"]}
-```
-
-Prediction entry shape:
-
-```json
-{"url": "<html url of the item>", "type": "issue|pull_request", "labels": ["<labels this workflow applied>"]}
-```
+- Feedback entry:
+  `{"url": "<html url of the item>", "content": "<title + body, truncated to max-example-length>", "labels": ["<the correct labels, sorted alphabetically>"]}`
+- Prediction entry:
+  `{"url": "<html url of the item>", "type": "issue|pull_request", "labels": ["<labels this workflow applied>"]}`
 
 ## Labeling mode (item opened)
 
