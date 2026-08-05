@@ -1,0 +1,246 @@
+# Dosu Auto-Labelling → auto-label Migration Guide
+
+A prompt for a coding agent (Claude Code, Copilot, Codex, or similar with shell + `gh`
+CLI access) to migrate a repository off Dosu's hosted auto-labelling onto
+[auto-label](https://github.com/dosu-ai/auto-label), the open-source AI auto-labeler
+built on [GitHub Agentic Workflows](https://github.github.com/gh-aw/).
+
+A human can also follow these steps directly.
+
+---
+
+## Context
+
+Dosu's hosted auto-labelling reads each new issue or PR and predicts labels from the
+label set selected in the repo's Agent settings, learning from human corrections over
+time. The replacement is **auto-label**: the same behavior — prediction from your
+existing labels plus in-context learning from corrections — running as an event-driven
+GitHub Actions workflow in the target repository. The customer owns and hosts it, and
+the learned corrections live on a `memory/auto-label` branch in their own repo.
+
+Your job is to install it and carry the customer's existing Dosu settings across so
+behavior does not silently change.
+
+## Inputs
+
+Collect (or ask the user for) the following. Every field is optional — fall back to the
+defaults when a value is unknown.
+
+- `repo` — target repository in `owner/repo` form
+- `dosu_config` — the user's current Dosu auto-label settings:
+  - `selected_labels` — which labels Dosu was allowed to apply (Dosu default: labels
+    selected in Agent settings; often "all labels except a few")
+  - `guidelines` — free-text labeling guidance configured in Agent settings
+    (Dosu default: none)
+  - `surfaces` — whether auto-labelling was enabled for issues, PRs, or both
+    (Dosu default: both)
+- `ai_engine` — `claude`, `copilot`, or `codex` (default: `claude`, model Haiku —
+  the same model family Dosu uses)
+
+## Configuration mapping (read this before editing anything)
+
+Dosu selects labels by allowlist in Agent settings; auto-label works the other way
+around by default — **all repository labels minus an exclude list**. Map explicitly:
+
+| Setting | Dosu | auto-label | Where it lives |
+| --- | --- | --- | --- |
+| Label set | Allowlist in Agent settings | `excluded-labels` (default: `stale`, `help wanted`, `agentic-workflows`) | Markdown body → `## Configuration` |
+| Hard allowlist (optional) | — | `safe-outputs` → `add-labels` → `allowed:` | YAML frontmatter |
+| Guidelines | Agent settings free text | `<repository_guidelines>` block | Markdown body |
+| Surfaces (issues/PRs) | Toggles in Agent settings | `on:` triggers | YAML frontmatter |
+| Max labels per item | — | `safe-outputs` → `add-labels` → `max:` (default 5) | YAML frontmatter |
+| Learned corrections | Dosu's database | `memory/auto-label` branch (starts empty) | Managed automatically |
+
+Mapping `selected_labels`:
+
+- If the user selected **most labels with a few exceptions**: add the exceptions to
+  `excluded-labels` in the markdown body. Keep the existing defaults in the list.
+- If the user selected a **small explicit set**: set
+  `safe-outputs → add-labels → allowed:` in frontmatter to exactly that set (this is
+  enforced at infrastructure level), and mention the restriction in the
+  `<repository_guidelines>` block so the agent knows too. Requires recompile.
+
+Two things to keep straight, because they decide whether you must recompile:
+
+- **Markdown body** (`## Configuration`, `<repository_guidelines>`) is imported at
+  runtime. Edits take effect on the next run with **no recompile**.
+- **YAML frontmatter** (`safe-outputs`, `engine`, triggers, fork opt-in) is compiled
+  into the `.lock.yml`. Any edit here **requires `gh aw compile`**.
+
+**Feedback history does not migrate.** Dosu's stored corrections cannot be exported
+into the memory branch; the workflow starts learning fresh from its first human
+correction. Tell the user this explicitly.
+
+---
+
+## Migration steps
+
+### Step 1 — Validate prerequisites
+
+```bash
+gh auth status                       # must be authenticated with write access to `repo`
+gh extension install github/gh-aw    # no-op if already installed
+gh extension upgrade github/gh-aw    # ensure it's current
+gh repo view {repo}                  # confirms the repo exists and is reachable
+```
+
+Also confirm GitHub Actions is enabled for the repo (Settings → Actions → General). If
+it's disabled the workflow will never run.
+
+### Step 2 — Install auto-label
+
+From a local clone of the target repo, use the **non-interactive** command (best for an
+autonomous agent — it downloads the distribution markdown and compiles the lock file
+without prompting):
+
+```bash
+gh aw add dosu-ai/auto-label/auto-label
+```
+
+This creates:
+- `.github/workflows/auto-label.md` — editable source (frontmatter + instructions)
+- `.github/workflows/auto-label.lock.yml` — the compiled workflow that actually runs
+- `.gitattributes` — marks the `.lock.yml` as generated
+
+> **Human alternative:** `gh aw add-wizard dosu-ai/auto-label/auto-label` is
+> interactive — it prompts for the engine secret and can open a PR. Do **not** use the
+> wizard from an unattended agent; it will hang waiting for input. Use `gh aw add` above.
+
+### Step 3 — Map Dosu configuration
+
+Open `.github/workflows/auto-label.md`.
+
+**A. Label set — markdown body, `## Configuration` (and optionally frontmatter):**
+
+Follow the mapping rules above. Do not remove `stale` or `agentic-workflows` from
+`excluded-labels` — the first prevents fighting stale bots, the second prevents the
+workflow from acting on issues opened by other agentic workflows.
+
+**B. Guidelines — markdown body, `<repository_guidelines>` block:**
+
+Paste the user's Dosu guidelines verbatim between the tags. Leave the block empty if
+they had none.
+
+**C. Surfaces — YAML frontmatter, `on:` (only if the user disabled one):**
+
+If Dosu only labeled issues, delete the `pull_request:` trigger block; if only PRs,
+delete the `issues:` block. Requires recompile.
+
+**D. Engine — YAML frontmatter, `engine:` (only if `ai_engine` is not `claude`):**
+
+```yaml
+# Claude (default) — Haiku:
+engine:
+  id: claude
+  model: haiku
+
+# Copilot:
+engine: copilot
+
+# Codex:
+engine: codex
+```
+
+**E. Fork PRs (ask the user):** PRs opened from forks are skipped by default. If the
+repo is a public project where most PRs come from forks and the user wants them
+labeled, uncomment `forks: ["*"]` under `pull_request:` and recompile. Point out the
+tradeoff: any fork PR can then trigger an agent run (the agent is read-only and label
+writes stay capped and sanitized).
+
+### Step 4 — Recompile (only if you touched frontmatter)
+
+If you changed **anything in the YAML frontmatter** in Step 3 (allowlist, triggers,
+engine, forks), recompile:
+
+```bash
+gh aw compile auto-label
+```
+
+If you changed **only** the markdown body (excluded labels, guidelines), skip this —
+the existing `.lock.yml` imports the body at runtime.
+
+### Step 5 — Configure the engine secret
+
+The secret cannot be set by the agent's own credentials — it must be the customer's key.
+Add it in the repo (Settings → Secrets and variables → Actions → New repository secret):
+
+| Engine | Required secret |
+| --- | --- |
+| `claude` | `ANTHROPIC_API_KEY` |
+| `copilot` | `COPILOT_GITHUB_TOKEN` |
+| `codex` | `OPENAI_API_KEY` |
+
+You may run `gh secret set {SECRET_NAME} --repo {repo}` to set it interactively, but **do
+not paste, echo, or hardcode the key value** — let the user supply it at the prompt or via
+the GitHub UI.
+
+### Step 6 — Commit and push
+
+```bash
+git add .github/ .gitattributes
+git commit -m "chore: migrate from Dosu auto-labelling to auto-label"
+git push
+```
+
+Prefer a branch + PR if the repo protects `main`. Do not commit unrelated untracked files.
+
+### Step 7 — Verify
+
+The workflow is event-driven (no schedule). Verify with a throwaway issue:
+
+```bash
+gh issue create --repo {repo} --title "Test: auto-label smoke test" \
+  --body "Opening to verify the auto-label workflow runs. Safe to close."
+gh run list --workflow=auto-label.lock.yml --limit=1   # check status
+```
+
+Confirm the run succeeds in the **Actions** tab and labels appear on the test issue
+(or the run no-ops with a reason if nothing fits). Then change a label on the test
+issue by hand and confirm a second run records the correction — the
+`memory/auto-label` branch should appear with a `feedback-issue.jsonl` commit. Close
+and clean up the test issue afterward.
+
+If a run fails, inspect it with `gh aw logs` / `gh aw audit` and recheck the secret.
+
+### Step 8 — Turn off Dosu's auto-labelling
+
+Tell the user to disable auto-labelling in their Dosu Agent settings (for both issues
+and PRs) so the two systems don't label the same items. Leaving both on double-labels
+new items and pollutes both systems' feedback.
+
+---
+
+## Error handling
+
+- `gh aw` command fails → `gh extension upgrade github/gh-aw`, then retry.
+- Compile fails → validate YAML frontmatter syntax; common mistakes are using
+  `allowed-labels:` instead of `allowed:`, bad indentation under `safe-outputs`, or
+  putting `roles:` at the top level instead of under `on:`.
+- Run fails immediately → the engine secret is usually missing or misnamed; confirm it
+  matches the table in Step 5 for the selected engine.
+- Workflow never triggers on new issues → the `.lock.yml` wasn't committed, or Actions
+  is disabled; re-check Steps 4 and 6.
+- No feedback recorded after a label change → expected if the workflow didn't label
+  that item (it only learns from corrections to its own predictions), or if the actor
+  was a bot.
+
+## Notes
+
+- Config in the **markdown body** takes effect on the next run with no recompile;
+  **YAML frontmatter** changes require `gh aw compile`.
+- Learning starts fresh — Dosu's correction history is not exported.
+- The memory branch (`memory/auto-label`) is created automatically on first write;
+  deleting it resets learning.
+- The workflow never removes labels and never re-labels after opening; human labeling
+  always wins.
+- Every new issue/PR and every human label change triggers a small model run — billing
+  goes to the engine secret's account.
+
+## Output — summarize when done
+
+1. Repository migrated
+2. Config applied — excluded labels / allowlist, guidelines, surfaces, engine
+   (call out any delta from the customer's old Dosu values)
+3. Whether the smoke-test run succeeded (labeling and feedback capture)
+4. Remaining manual steps for the user (add API key secret, disable Dosu
+   auto-labelling, optionally enable fork PRs)

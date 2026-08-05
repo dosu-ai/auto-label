@@ -1,2 +1,182 @@
 # auto-label
-AI-powered auto-labelling bot built with GitHub Agentic Workflows
+
+An AI-powered auto-labeler that learns from your corrections, built with [GitHub Agentic Workflows](https://github.github.com/gh-aw/). It labels new issues and pull requests using your repository's existing labels — and every time a human fixes its labeling (removes a wrong label, adds a missed one), it records the correction and uses the most similar past corrections as few-shot examples on future predictions.
+
+It is an open-source replication of [Dosu](https://dosu.dev)'s hosted auto-labelling, including its learning loop. Learning is in-context, not fine-tuning: corrections live as data on a branch in your own repository, and each repo learns independently from its own history.
+
+**What it does**
+
+- Labels new issues and PRs from your repository's existing label set (with descriptions)
+- Prefers specific labels, prefers fewer labels, applies none when unsure
+- Records human label corrections to a `memory/auto-label` git branch in your repo
+- Selects few-shot examples from the newest 100 corrections, up to 15 per prediction (all of them during cold start)
+- Only learns from corrections to items it labeled itself, and ignores bot label changes
+- Write volume is capped by compiled `safe-outputs` (`add-labels` → `max:`, default 5 per item)
+
+## Table of contents
+
+- [How the learning works](#how-the-learning-works)
+- [Repository layout](#repository-layout)
+- [Installation](#installation)
+- [Migrating from Dosu's auto-labelling](#migrating-from-dosus-auto-labelling)
+- [Customization](#customization)
+- [Security notes](#security-notes)
+- [Tips](#tips)
+- [Additional Resources](#additional-resources)
+- [License](#license)
+
+## How the learning works
+
+One workflow, two modes, selected by the triggering event:
+
+1. **Labeling mode** (issue/PR `opened`): the agent reads the item (title, body, and for PRs the changed files + a diff summary), builds a table of your repo's labels, pulls the most similar past corrections from the memory branch as few-shot examples, predicts labels (reasoning group-by-group when the label set is large and prefix-structured), self-checks to prune redundant or orphaned labels, and applies the result via the `add-labels` safe output. It records what it applied in `predictions.jsonl`.
+2. **Feedback mode** (issue/PR `labeled`/`unlabeled` by a human): if the item is one the workflow previously labeled, the agent snapshots the item's *current* labels — removed labels are gone, added labels are present, kept labels are reinforced — and upserts that as the ground-truth entry for the item in `feedback-issue.jsonl` or `feedback-pull_request.jsonl`.
+
+All three files live on a `memory/auto-label` branch in your repository (managed by gh-aw's [repo-memory](https://github.github.com/gh-aw/reference/repo-memory/)), so the learning is per-repo by construction, inspectable with `git log`, and resettable by deleting the branch.
+
+Two details you get for free from GitHub Actions:
+
+- Labels applied by the workflow itself (via the default `GITHUB_TOKEN`) don't trigger new workflow runs, so the bot never learns from its own actions.
+- Concurrency is grouped per issue/PR number, so rapid label changes on one item collapse into the latest run, and the per-item upsert keeps the store consistent.
+
+## Repository layout
+
+This repository keeps two copies of the Agentic Workflow markdown:
+
+| Location | Role |
+| --- | --- |
+| `workflows/` | **Distribution** — the template for others to copy, please install from this. |
+| `.github/workflows/` | **Runs in this repo** — where it should be for GitHub Actions, contains `auto-label.lock.yml` compiled from `gh aw compile`, and used for testing. |
+
+The two `auto-label.md` files should stay in sync; when `.github/workflows/` is modified, the distribution copy should be updated.
+
+## Installation
+
+**Prerequisites**
+
+- [GitHub Actions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository) enabled
+- [GitHub CLI](https://cli.github.com/) 2.0+
+- AI account: [Copilot](https://github.com/features/copilot), [Claude](https://www.anthropic.com/), or [Codex](https://openai.com/api/)
+
+**Repository secret** ([engine auth](https://github.github.com/gh-aw/reference/auth/)) — repo **Settings → Secrets and variables → Actions** (the wizard in Option A can help set this; Option B assumes you add it yourself)
+
+| Engine  | Secret               |
+| ------- | -------------------- |
+| Copilot | `COPILOT_GITHUB_TOKEN` |
+| Claude  | `ANTHROPIC_API_KEY`  |
+| Codex   | `OPENAI_API_KEY`     |
+
+The workflow defaults to Claude Haiku in YAML frontmatter (`engine: id: claude, model: haiku`) — the same model family Dosu's hosted auto-labelling uses. Use `ANTHROPIC_API_KEY` unless you change the engine and recompile.
+
+### Option A: add-wizard (recommended)
+
+Run from a clone of the repository where you want the bot (you need write access so the wizard can open a PR if needed).
+
+```bash
+# 1. Authenticate with GitHub
+gh auth login
+
+# 2. Install the gh-aw CLI extension
+gh extension install github/gh-aw
+
+# 3. Add the workflow (sets secret, adds workflow, opens a PR — may need to manually merge)
+# add a `--skip-secret` flag if you wish to set secret via GitHub UI instead
+gh aw add-wizard dosu-ai/auto-label/auto-label
+
+# 4. Pull locally (if needed)
+git pull
+```
+
+### Option B: Manual setup (alternative)
+
+In a local clone of the target repository, download the distribution markdown ([`workflows/auto-label.md`](https://github.com/dosu-ai/auto-label/blob/main/workflows/auto-label.md) on the default branch; see [Repository layout](#repository-layout)), compile, commit, and push.
+
+```bash
+# 1. Install gh-aw
+gh auth login
+gh extension install github/gh-aw
+
+# 2. Add your engine secret in repo Settings → Secrets and variables → Actions
+# ANTHROPIC_API_KEY (Claude), COPILOT_GITHUB_TOKEN (Copilot), or OPENAI_API_KEY (Codex)
+
+# 3. Download, compile, and push
+mkdir -p .github/workflows
+curl -fsSL -o .github/workflows/auto-label.md \
+  https://raw.githubusercontent.com/dosu-ai/auto-label/main/workflows/auto-label.md
+gh aw compile auto-label
+git add .github/ .gitattributes
+git commit -m "Add auto-label workflow"
+git push
+```
+
+**Run**
+
+The workflow is event-driven: open an issue or PR and it labels it. There is no schedule. You can smoke-test with a throwaway issue after installing, then correct its labels by hand and watch the correction land on the `memory/auto-label` branch.
+
+## Migrating from Dosu's auto-labelling
+
+**Prefer to hand this to a coding agent?** Paste the prompt below — it follows [`dosu_migration.md`](dosu_migration.md) to install the workflow and map your Dosu settings. **Replace the values with your own Dosu settings** before sending (those shown are examples):
+
+```
+Migrate this repository from Dosu's hosted auto-labelling to auto-label by following
+https://raw.githubusercontent.com/dosu-ai/auto-label/main/dosu_migration.md
+
+Carry over my existing Dosu auto-label settings so behavior stays the same. My settings:
+- selected labels: all repository labels except `wontfix` and `duplicate`
+- guidelines: "Prefer area/* labels; only use `question` when no other label fits."
+
+Use the Claude engine. Install non-interactively, map my settings, then stop before
+committing so I can review — and remind me to add the ANTHROPIC_API_KEY secret and turn
+off Dosu's auto-labelling for this repo.
+```
+
+To migrate by hand, follow [`dosu_migration.md`](dosu_migration.md) directly.
+
+| Concept | Dosu hosted | auto-label |
+| --- | --- | --- |
+| Model | Claude Haiku 4.5 | Claude Haiku (default; engine configurable) |
+| Label set | Selected in Agent settings | All repo labels minus `excluded-labels` (markdown body); optionally pin `allowed:` (frontmatter) |
+| Labeling guidelines | Agent settings guidelines | `<repository_guidelines>` block in the markdown body |
+| Correction storage | `auto_label_feedback` Postgres table, upserted by item URL | JSONL on the `memory/auto-label` branch, upserted by item URL |
+| Example retrieval | Newest 100 corrections → `text-embedding-ada-002` cosine similarity → top 15 (>0.69, dedup >0.98); all of them when ≤15 exist | Newest 100 corrections → agent selects up to 15 most similar in-context, skipping near-duplicates and unrelated entries; all of them when ≤15 exist |
+| "Bot was active here" check | GraphQL timeline query for bot `LabeledEvent`s | `predictions.jsonl` lookup (cheaper, no extra API call) |
+| Learning scope | Per deployment | Per repository (structural — the branch lives in the repo) |
+
+Feedback history is not exported from Dosu; the workflow starts learning fresh from its first correction.
+
+## Customization
+
+- **Rename workflow:** rename the markdown file in `.github/workflows/`, then `gh aw compile <name>`, drop the old `.lock.yml` if it remains
+- **Frontmatter**: AI engine and model, `safe-outputs` → `add-labels` → `max:`, fork-PR opt-in (`forks:`), repo-memory size limits. **Recompile** with `gh aw compile` after changes
+  - **AI Engines:** e.g. `engine: copilot`; `engine: { id: claude, model: haiku }`; `engine: claude` (Sonnet); `engine: codex` (+ optional `model:`) — match the repo secret to the engine
+- **Markdown body:** takes effect on the next run — no recompile needed unless frontmatter changed
+  - `## Configuration`: `excluded-labels` (never applied, never learned), `max-examples`, `retrieval-window`, `max-example-length`, storage caps
+  - `<repository_guidelines>`: free-text labeling guidance, the equivalent of Dosu's per-repo guidelines
+- **Pin the label set:** to hard-restrict which labels can ever be applied (enforced at infrastructure level, not just in the prompt), set `safe-outputs: add-labels: allowed: [bug, "area/*", ...]` in frontmatter and recompile
+- **Reset learning:** delete the `memory/auto-label` branch; the store starts fresh
+- **Edit with a coding agent:** tell your agent to use https://raw.githubusercontent.com/github/gh-aw/main/create.md as the base spec so the agent follows gh-aw formatting and safety, and reference `auto-label.md` as the file to update
+
+## Security notes
+
+- The agent runs read-only; label writes go through gh-aw's sanitized [safe outputs](https://github.github.com/gh-aw/reference/safe-outputs/), and the workflow is instructed to treat issue/PR content strictly as data. Worst-case prompt injection from an issue body is a wrong label (capped at `max:` per item), not code execution or comment spam.
+- Without `allowed:`, the `add-labels` safe output will create a label that doesn't exist if the agent hallucinates one — the prompt forbids selecting outside the repo's label table, but pinning `allowed:` makes it impossible.
+- PRs opened **from forks are skipped by default** (a gh-aw guard). To label fork PRs, uncomment `forks: ["*"]` under `pull_request:` in the frontmatter and recompile — see [fork support](https://github.github.com/gh-aw/reference/fork-support/) for the tradeoffs.
+- `roles: all` is required so issues opened by any user get labeled. Label-change (feedback) events still effectively require triage access, since GitHub only lets those users change labels.
+
+## Tips
+
+- **Billing** — LLM usage is charged by your chosen engine (via `COPILOT_GITHUB_TOKEN`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` in repo secrets). Every new issue/PR and every human label change triggers a (small, Haiku-sized) run; cost scales with traffic and how much context is read. To inspect a run: **Actions** → the workflow run → the agent summary log. From your repo clone you can also use `gh aw logs` and `gh aw audit`.
+- **Inspect what it has learned** — `git fetch origin memory/auto-label && git show origin/memory/auto-label:feedback-issue.jsonl` (file layout is described in the workflow's *Memory files* section).
+- **It won't fight you** — the workflow never removes labels and never re-labels an item after opening, so human labeling always wins; corrections are absorbed silently into the store.
+
+## Additional Resources
+
+- [GitHub Agentic Workflows — Quick Start](https://github.github.com/gh-aw/setup/quick-start/)
+- [Repo Memory Reference](https://github.github.com/gh-aw/reference/repo-memory/)
+- [Safe Outputs Reference](https://github.github.com/gh-aw/reference/safe-outputs/)
+- [Engine & Auth Setup](https://github.github.com/gh-aw/reference/engines/)
+- [better-stale-bot](https://github.com/dosu-ai/better-stale-bot) — sibling project, an AI stale-issue bot built the same way
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).
