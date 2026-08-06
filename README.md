@@ -204,6 +204,7 @@ Behavior notes:
 - **BM25 prefilter tuning:** the constants live in the `pre-agent-steps:` script in frontmatter — `MIN_STORE` (31: below this the agent reads the raw store) and `TOP_K` (25 candidates). Edit and recompile. The script is stdlib-only Python; deleting the whole `pre-agent-steps:` block disables prefiltering entirely (the agent falls back to the newest `retrieval-window` entries)
 - **Pin the label set:** to hard-restrict which labels can ever be applied (enforced at infrastructure level, not just in the prompt), set `safe-outputs: add-labels: allowed: [bug, "area/*", ...]` in frontmatter and recompile
 - **Reset learning:** delete the `memory/auto-label` branch; the store starts fresh
+- **Opt out of learning entirely:** remove `repo-memory:` from `tools:` and change both trigger `types:` to `[opened]` in frontmatter, then recompile. The workflow becomes a stateless labeler — no memory branch, no issue content stored in your repo, no runs on label changes. (The branch writes are performed by a dedicated job with `contents: write` on the ordinary per-job `GITHUB_TOKEN`; the AI agent's own token is read-only.)
 - **Edit with a coding agent:** tell your agent to use https://raw.githubusercontent.com/github/gh-aw/main/create.md as the base spec so the agent follows gh-aw formatting and safety, and reference `auto-label.md` as the file to update
 
 ## Security notes
