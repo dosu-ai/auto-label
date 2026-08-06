@@ -41,13 +41,14 @@ defaults when a value is unknown.
 
 ## Configuration mapping (read this before editing anything)
 
-Dosu selects labels by allowlist in Agent settings; auto-label works the other way
-around by default — **all repository labels minus an exclude list**. Map explicitly:
+Dosu selects labels by allowlist in Agent settings; auto-label uses the same model,
+expressed as two case-insensitive glob lists in frontmatter (`safe-outputs` →
+`add-labels`): `allowed:` (default `["*"]` — every repository label) and `blocked:`
+(the except-list, which always wins). Map explicitly:
 
 | Setting | Dosu | auto-label | Where it lives |
 | --- | --- | --- | --- |
-| Label set | Allowlist in Agent settings | `excluded-labels` (default: `stale`, `help wanted`, `agentic-workflows`, `size:`, `lgtm`) | Markdown body → `## Configuration` |
-| Hard allowlist (optional) | — | `safe-outputs` → `add-labels` → `allowed:` | YAML frontmatter |
+| Label set | Allowlist in Agent settings | `allowed:` (default `["*"]`) + `blocked:` (default: `*stale*`, `*help wanted*`, `*agentic-workflows*`, `size:*`, `*lgtm*`) | YAML frontmatter → `safe-outputs` → `add-labels` |
 | Guidelines | Agent settings free text | `<repository_guidelines>` block | Markdown body |
 | Surfaces (issues/PRs) | Toggles in Agent settings | `on:` triggers | YAML frontmatter |
 | Max labels per item | — | `safe-outputs` → `add-labels` → `max:` (default 5) | YAML frontmatter |
@@ -55,21 +56,22 @@ around by default — **all repository labels minus an exclude list**. Map expli
 | Size labels | Add Size Labels toggle | Companion workflow, `SIZE_LABELS` env toggle | `pr-size-lgtm.yml` (plain Actions, Step 5) |
 | LGTM label | Add LGTM Label toggle | Companion workflow, `LGTM_LABEL` env toggle | `pr-size-lgtm.yml` (plain Actions, Step 5) |
 
-Mapping `selected_labels`:
+Mapping `selected_labels` (both modes require recompile):
 
-- If the user selected **most labels with a few exceptions**: add the exceptions to
-  `excluded-labels` in the markdown body. Keep the existing defaults in the list.
-- If the user selected a **small explicit set**: set
-  `safe-outputs → add-labels → allowed:` in frontmatter to exactly that set (this is
-  enforced at infrastructure level), and mention the restriction in the
-  `<repository_guidelines>` block so the agent knows too. Requires recompile.
+- If the user selected **most labels with a few exceptions**: keep `allowed: ["*"]`
+  and add the exceptions to `blocked:`. Keep the existing blocked defaults.
+- If the user selected a **small explicit set**: replace `["*"]` with exactly that
+  set in `allowed:` (globs supported, e.g. `"area/*"`). This is enforced at
+  infrastructure level and guarantees no new label is ever invented — the same
+  guarantee Dosu's hosted auto-labelling makes.
 
 Two things to keep straight, because they decide whether you must recompile:
 
-- **Markdown body** (`## Configuration`, `<repository_guidelines>`) is imported at
-  runtime. Edits take effect on the next run with **no recompile**.
-- **YAML frontmatter** (`safe-outputs`, `engine`, triggers, fork opt-in) is compiled
-  into the `.lock.yml`. Any edit here **requires `gh aw compile`**.
+- **Markdown body** (`## Configuration` tuning values, `<repository_guidelines>`) is
+  imported at runtime. Edits take effect on the next run with **no recompile**.
+- **YAML frontmatter** (label policy `allowed:`/`blocked:`, `safe-outputs`, `engine`,
+  triggers, fork opt-in) is compiled into the `.lock.yml`. Any edit here **requires
+  `gh aw compile`**.
 
 **Feedback history does not migrate.** Dosu's stored corrections cannot be exported
 into the memory branch; the workflow starts learning fresh from its first human
@@ -114,11 +116,11 @@ This creates:
 
 Open `.github/workflows/auto-label.md`.
 
-**A. Label set — markdown body, `## Configuration` (and optionally frontmatter):**
+**A. Label set — YAML frontmatter, `safe-outputs` → `add-labels`:**
 
-Follow the mapping rules above. Do not remove the defaults from `excluded-labels`:
-`stale` prevents fighting stale bots, `agentic-workflows` keeps the workflow off
-issues opened by other agentic workflows, and `size:` / `lgtm` keep mechanical PR
+Follow the mapping rules above. Do not remove the defaults from `blocked:`:
+`*stale*` prevents fighting stale bots, `*agentic-workflows*` keeps the workflow off
+issues opened by other agentic workflows, and `size:*` / `*lgtm*` keep mechanical PR
 labels (from the Step 5 companion or any similar bot) out of the learning data.
 
 **B. Guidelines — markdown body, `<repository_guidelines>` block:**
@@ -152,16 +154,16 @@ labeled, uncomment `forks: ["*"]` under `pull_request:` and recompile. Point out
 tradeoff: any fork PR can then trigger an agent run (the agent is read-only and label
 writes stay capped and sanitized).
 
-### Step 4 — Recompile (only if you touched frontmatter)
+### Step 4 — Recompile (whenever you touched frontmatter)
 
-If you changed **anything in the YAML frontmatter** in Step 3 (allowlist, triggers,
-engine, forks), recompile:
+If you changed **anything in the YAML frontmatter** in Step 3 — and mapping the label
+set always does (`allowed:`/`blocked:`) — recompile:
 
 ```bash
 gh aw compile auto-label
 ```
 
-If you changed **only** the markdown body (excluded labels, guidelines), skip this —
+Skip only if you changed nothing but the markdown body (guidelines, tuning values) —
 the existing `.lock.yml` imports the body at runtime.
 
 ### Step 5 — Optional: install the size/LGTM companion workflow

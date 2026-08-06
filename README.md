@@ -32,7 +32,7 @@ It is an open-source replication of [Dosu](https://dosu.dev)'s hosted auto-label
 
 One workflow, two modes, selected by the triggering event:
 
-1. **Labeling mode** (issue/PR `opened`): the agent reads the item (title, body, and for PRs the changed files + a diff summary), builds a table of your repo's labels minus `excluded-labels`, pulls the most similar past corrections as few-shot examples, predicts, self-checks to prune redundant labels, and applies the result via the `add-labels` safe output. It records what it applied in `predictions.jsonl`.
+1. **Labeling mode** (issue/PR `opened`): the agent reads the item (title, body, and for PRs the changed files + a diff summary), builds a table of your repo's selectable labels (the `allowed:`/`blocked:` policy in frontmatter), pulls the most similar past corrections as few-shot examples, predicts, self-checks to prune redundant labels, and applies the result via the `add-labels` safe output. It records what it applied in `predictions.jsonl`.
 2. **Feedback mode** (issue/PR `labeled`/`unlabeled` by a human): if the item is one the workflow previously labeled, the agent snapshots the item's *current* labels — removed labels are gone, added labels are present, kept labels are reinforced — and upserts that as the ground-truth entry in `feedback-issue.jsonl` or `feedback-pull_request.jsonl`.
 
 Example retrieval scales in two regimes: stores of ≤30 corrections are read whole, and past that a deterministic BM25 prefilter (a `pre-agent-steps:` script, zero model cost) ranks the entire store against the new item and hands the agent the top 25 candidates to rerank — up to 15 are used per prediction, so prompt tokens are capped no matter how large the store grows.
@@ -137,7 +137,7 @@ To migrate by hand, follow [`dosu_migration.md`](dosu_migration.md) directly. Af
 | Concept | auto-label |
 | --- | --- |
 | Model | Claude Haiku (default; engine configurable) |
-| Label set | All repo labels minus `excluded-labels` (markdown body); optionally pin `allowed:` (frontmatter) |
+| Label set | `allowed:`/`blocked:` glob lists in frontmatter — default `allowed: ["*"]` (all repo labels except the blocked list); replace `"*"` with an explicit list for allowlist mode |
 | Labeling guidelines | `<repository_guidelines>` block in the markdown body |
 | Correction storage | JSONL on the `memory/auto-label` branch, upserted by item URL |
 | Example retrieval | ≤30 corrections: raw store; larger: BM25 prefilter → top 25 → agent selects up to 15 |
@@ -158,14 +158,14 @@ git commit -m "Add PR size + LGTM labels companion workflow"
 git push
 ```
 
-Toggles live in the `env:` block at the top of the file: `SIZE_LABELS` / `LGTM_LABEL` per feature, plus size thresholds, label names, and the excluded-file globs (lockfiles and generated code don't count toward size). Size labels recompute on every push and swap rather than stack; fork PRs are covered via `pull_request_target`, which is safe here only because the workflow never checks out or executes PR code — keep it that way if you edit it. LGTM reconciles from the full review state, so it's removed again if the qualifying approval is dismissed. The main workflow's `excluded-labels` defaults include `size:` and `lgtm` so mechanical labels are never applied by the learner or treated as corrections — keep those entries if you run this companion or any other size/LGTM bot.
+Toggles live in the `env:` block at the top of the file: `SIZE_LABELS` / `LGTM_LABEL` per feature, plus size thresholds, label names, and the excluded-file globs (lockfiles and generated code don't count toward size). Size labels recompute on every push and swap rather than stack; fork PRs are covered via `pull_request_target`, which is safe here only because the workflow never checks out or executes PR code — keep it that way if you edit it. LGTM reconciles from the full review state, so it's removed again if the qualifying approval is dismissed. The main workflow's `blocked:` defaults include `size:*` and `*lgtm*` so mechanical labels are never applied by the learner or treated as corrections — keep those entries if you run this companion or any other size/LGTM bot.
 
 ## Customization
 
 - **Frontmatter** (requires `gh aw compile` after changes): engine and model (e.g. `engine: copilot`; `engine: { id: claude, model: haiku }`; `engine: codex`), `safe-outputs` → `add-labels` → `max:`, fork-PR opt-in (`forks:`), repo-memory size limits
-- **Markdown body** (takes effect next run, no recompile): `## Configuration` — `excluded-labels` (never applied, never learned), `max-examples`, `retrieval-window`, `max-example-length`, storage caps — and the `<repository_guidelines>` block, the equivalent of Dosu's per-repo guidelines
+- **Markdown body** (takes effect next run, no recompile): `## Configuration` — `max-examples`, `retrieval-window`, `max-example-length`, storage caps — and the `<repository_guidelines>` block, the equivalent of Dosu's per-repo guidelines
 - **BM25 prefilter tuning:** `MIN_STORE` (31) and `TOP_K` (25) live in the `pre-agent-steps:` script in frontmatter; delete that block to disable prefiltering (the agent falls back to the newest `retrieval-window` entries)
-- **Pin the label set:** `safe-outputs: add-labels: allowed: [bug, "area/*", ...]` restricts which labels can ever be applied at infrastructure level, not just in the prompt
+- **Label policy** (frontmatter, recompile after changes): `allowed:` and `blocked:` under `safe-outputs` → `add-labels` are the single source of truth — enforced by the safe-outputs job and read by the agent to build its candidate table. Both are case-insensitive globs; `blocked` wins. Two modes: keep `allowed: ["*"]` for "every repo label except the blocked list", or set an explicit list (`[bug, "area/*", ...]`) for allowlist mode
 - **Reset learning:** delete the `memory/auto-label` branch
 - **Opt out of learning entirely:** remove `repo-memory:` from `tools:` and change both trigger `types:` to `[opened]`, then recompile — a stateless labeler with no memory branch, no stored issue content, and no runs on label changes
 - **Rename the workflow:** rename the markdown file in `.github/workflows/`, recompile, drop the old `.lock.yml`
@@ -174,7 +174,7 @@ Toggles live in the `env:` block at the top of the file: `SIZE_LABELS` / `LGTM_L
 ## Security notes
 
 - The agent runs read-only; writes go through gh-aw's sanitized [safe outputs](https://github.github.com/gh-aw/reference/safe-outputs/) and are additionally gated by the independent `detection` model pass. Worst-case prompt injection from an issue body is a wrong label (capped at `max:`), not code execution or comment spam.
-- Without `allowed:`, a hallucinated label would be auto-created — the prompt forbids inventing labels, but pinning `allowed:` makes it impossible.
+- The `blocked:` except-list is enforced at infrastructure level — even a fully prompt-injected agent cannot apply a blocked label. In wildcard mode (`allowed: ["*"]`), a hallucinated label would still be auto-created (the prompt forbids inventing labels and detection audits the output); an explicit `allowed:` list makes invention impossible, matching Dosu's "never invents a label" guarantee.
 - PRs from forks are skipped by default (a gh-aw guard). Opt in with `forks: ["*"]` and recompile — see [fork support](https://github.github.com/gh-aw/reference/fork-support/) for the tradeoffs.
 - `roles: all` is required so issues opened by any user get labeled; label-change events still effectively require triage access.
 - Branch writes use ordinary per-job `GITHUB_TOKEN` grants (`contents: write` only on `push_repo_memory`). Protection rules scoped to `main` are unaffected, but a rule matching `memory/auto-label` (e.g. an all-branches ruleset requiring PRs or signed commits) rejects the memory push and turns runs red — exclude `memory/**` from the ruleset or grant the Actions integration bypass. Force-push blocking at any scope is fine; the workflow never force-pushes.

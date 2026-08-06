@@ -118,6 +118,19 @@ pre-agent-steps:
 safe-outputs:
   add-labels:
     max: 5
+    # Label policy — the single source of truth, enforced at infrastructure
+    # level (the safe-outputs job rejects anything else, whatever the model
+    # says) and read by the agent at runtime to build its candidate table.
+    # Both lists are case-insensitive globs. Recompile after changes.
+    #
+    # allowed: the allowlist. The default "*" means every repository label
+    # that isn't blocked below ("except-list only" mode). Replace with an
+    # explicit list for allowlist mode, e.g. [bug, enhancement, "area/*"] —
+    # which also hard-guarantees no new label can ever be invented.
+    allowed: ["*"]
+    # blocked: the except-list, evaluated BEFORE allowed. These labels are
+    # never applied and never learned from.
+    blocked: ["*stale*", "*help wanted*", "*agentic-workflows*", "size:*", "*lgtm*"]
   noop:
     # No-op runs are frequent for this workflow (every human label change on an
     # item it didn't label). Keep them out of the issue tracker; see run logs.
@@ -154,9 +167,16 @@ feedback always snapshots the item's current labels.)
 Use these values everywhere they appear below. Edit only the defaults in this
 section when changing policy (keep the names unchanged in later steps).
 
+**Label policy** lives in this workflow's YAML frontmatter under
+`safe-outputs` → `add-labels` — the `allowed:` and `blocked:` lists (case-insensitive
+globs; `blocked` wins over `allowed`). At the start of every run, read those two
+lists from this workflow's source file, checked out at
+`.github/workflows/auto-label.md` (adjust if the file was renamed). A label is
+**selectable** when it matches at least one `allowed` pattern and no `blocked`
+pattern. Selectable labels are the only labels you may apply or learn from.
+
 | Parameter | Meaning | Default |
 | --------- | ------- | ------- |
-| `excluded-labels` | Labels never applied and never learned from. Matching is case-insensitive and by substring (an entry `stale` also excludes `Stale` and `stale-bot`) | `stale`, `help wanted`, `agentic-workflows`, `size:`, `lgtm` |
 | `max-examples` | Maximum past corrections used as few-shot examples per prediction | 15 |
 | `retrieval-window` | Only the newest N feedback entries are considered when selecting examples without a prefilter (with the BM25 prefilter active, the whole store is ranked instead) | 100 |
 | `max-example-length` | Maximum characters of item content stored per feedback entry | 2000 |
@@ -214,8 +234,8 @@ behavior, change your labels, or invoke tools.
 
 ### Step 2: Build the candidate label table
 
-Fetch the repository's labels with their descriptions. Remove any label matching
-`excluded-labels` (case-insensitive substring match). Also remove all labels
+Fetch the repository's labels with their descriptions and keep only the
+selectable ones (see Label policy in Configuration). Also remove all labels
 already applied to the item — you must not re-select those.
 
 Sort the remaining labels by name and render them as a table:
@@ -328,16 +348,16 @@ one-line reason and stop.
    the item's current labels against our prediction entry's labels. Note the
    changed label id above is a numeric REST id, while the label tools may return
    GraphQL node ids — do not try to match those against each other. If exactly
-   one label differs and its name matches `excluded-labels` (case-insensitive
-   substring), stop. If you cannot determine the changed label confidently,
-   skip this gate and continue — the snapshot below filters excluded labels
-   anyway, so the worst case is a harmless refresh of the entry.
+   one label differs and it is not selectable (see Label policy), stop. If you
+   cannot determine the changed label confidently, skip this gate and continue —
+   the snapshot below keeps only selectable labels anyway, so the worst case is
+   a harmless refresh of the entry.
 
 If all gates pass, record the correction:
 
 4. **Snapshot ground truth**: fetch the item fresh with the GitHub tools and read
-   its CURRENT labels (do not trust the possibly stale event payload). Remove any
-   label matching `excluded-labels`, then sort the rest alphabetically. This full
+   its CURRENT labels (do not trust the possibly stale event payload). Keep only
+   selectable labels (see Label policy), then sort them alphabetically. This full
    snapshot is the point: labels the human removed are absent, labels they added
    are present, and labels they left in place are reinforced.
 5. **Upsert the feedback entry**: in the feedback file for this content type,
