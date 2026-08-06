@@ -46,7 +46,7 @@ around by default — **all repository labels minus an exclude list**. Map expli
 
 | Setting | Dosu | auto-label | Where it lives |
 | --- | --- | --- | --- |
-| Label set | Allowlist in Agent settings | `excluded-labels` (default: `stale`, `help wanted`, `agentic-workflows`) | Markdown body → `## Configuration` |
+| Label set | Allowlist in Agent settings | `excluded-labels` (default: `stale`, `help wanted`, `agentic-workflows`, `size:`, `lgtm`) | Markdown body → `## Configuration` |
 | Hard allowlist (optional) | — | `safe-outputs` → `add-labels` → `allowed:` | YAML frontmatter |
 | Guidelines | Agent settings free text | `<repository_guidelines>` block | Markdown body |
 | Surfaces (issues/PRs) | Toggles in Agent settings | `on:` triggers | YAML frontmatter |
@@ -116,9 +116,10 @@ Open `.github/workflows/auto-label.md`.
 
 **A. Label set — markdown body, `## Configuration` (and optionally frontmatter):**
 
-Follow the mapping rules above. Do not remove `stale` or `agentic-workflows` from
-`excluded-labels` — the first prevents fighting stale bots, the second prevents the
-workflow from acting on issues opened by other agentic workflows.
+Follow the mapping rules above. Do not remove the defaults from `excluded-labels`:
+`stale` prevents fighting stale bots, `agentic-workflows` keeps the workflow off
+issues opened by other agentic workflows, and `size:` / `lgtm` keep mechanical PR
+labels (from the Step 5 companion or any similar bot) out of the learning data.
 
 **B. Guidelines — markdown body, `<repository_guidelines>` block:**
 
@@ -174,12 +175,9 @@ curl -fsSL -o .github/workflows/pr-size-lgtm.yml \
   https://raw.githubusercontent.com/dosu-ai/auto-label/main/workflows/pr-size-lgtm.yml
 ```
 
-Then edit the `env:` block at the top of the file to match the user's settings: set
-`SIZE_LABELS` and `LGTM_LABEL` each to `"true"` or `"false"`. If the user had only one
-of the two features, disable the other. Do not add a checkout step to this workflow —
+Then set `SIZE_LABELS` and `LGTM_LABEL` in the file's `env:` block to `"true"` or
+`"false"` to match the user's settings. Do not add a checkout step to this workflow —
 it uses `pull_request_target` and is safe only while it never executes PR code.
-
-Skip this step entirely if the user had neither feature enabled.
 
 ### Step 6 — Configure the engine secret
 
@@ -237,12 +235,10 @@ systems' feedback. Auto-labeling is configured per Agent
 3. In the **Pull Requests** settings, disable **Auto-Label Pull Requests**.
    (Deselecting every allowed label has the same effect as disabling.)
 
-Disabling auto-labeling also stops Dosu's correction capture for the repo. Two
-adjacent Dosu PR features are **not** replaced by this workflow and have their own
-toggles — leave them per the user's preference:
-
-- **Add Size Labels** (`size:XS`–`size:XXL` by diff size)
-- **Add LGTM Label** (applied after an approving review)
+Disabling auto-labeling also stops Dosu's correction capture for the repo. Dosu's
+**Add Size Labels** and **Add LGTM Label** are separate toggles: if you installed the
+companion workflow in Step 5, turn the corresponding Dosu toggles off too (the
+companion replaces them); otherwise leave them per the user's preference.
 
 ---
 
@@ -262,21 +258,19 @@ toggles — leave them per the user's preference:
 
 ## Notes
 
-- Config in the **markdown body** takes effect on the next run with no recompile;
-  **YAML frontmatter** changes require `gh aw compile`.
-- Learning starts fresh — Dosu's correction history is not exported.
 - The memory branch (`memory/auto-label`) is created automatically on first write;
   deleting it resets learning.
 - The workflow never removes labels and never re-labels after opening; human labeling
   always wins.
 - Every new issue/PR and every human label change triggers a small model run — billing
-  goes to the engine secret's account.
+  goes to the engine secret's account. The companion workflow costs nothing.
 
 ## Output — summarize when done
 
 1. Repository migrated
-2. Config applied — excluded labels / allowlist, guidelines, surfaces, engine
+2. Config applied — excluded labels / allowlist, guidelines, surfaces, engine, and
+   whether the size/LGTM companion was installed and how its toggles were set
    (call out any delta from the customer's old Dosu values)
 3. Whether the smoke-test run succeeded (labeling and feedback capture)
 4. Remaining manual steps for the user (add API key secret, disable Dosu
-   auto-labelling, optionally enable fork PRs)
+   auto-labelling including Size/LGTM toggles if replaced, optionally enable fork PRs)
