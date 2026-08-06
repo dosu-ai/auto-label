@@ -156,15 +156,15 @@ To migrate by hand, follow [`dosu_migration.md`](dosu_migration.md) directly.
 
 **Turning off Dosu's auto-labelling** (so the two systems don't label the same items): auto-labeling is configured per Agent in the Dosu app. In [app.dosu.dev](https://app.dosu.dev), open **Agents**, select the GitHub Agent for the repository, then disable **Auto-Label Issues** (in the Issues settings) and **Auto-Label Pull Requests** (in the Pull Requests settings) — or deselect every allowed label, which has the same effect. Disabling auto-labeling also stops Dosu's correction capture for the repo. Note the PR **Add Size Labels** and **Add LGTM Label** toggles are separate Dosu features that this workflow does not replace — leave them as you like. See [Dosu's auto-labeling docs](https://app.dosu.dev/documents/19023667-75d8-48b4-ae7c-dff60fdb7219).
 
-| Concept | Dosu hosted | auto-label |
-| --- | --- | --- |
-| Model | Claude Haiku 4.5 | Claude Haiku (default; engine configurable) |
-| Label set | Selected in Agent settings | All repo labels minus `excluded-labels` (markdown body); optionally pin `allowed:` (frontmatter) |
-| Labeling guidelines | Agent settings guidelines | `<repository_guidelines>` block in the markdown body |
-| Correction storage | `auto_label_feedback` Postgres table, upserted by item URL | JSONL on the `memory/auto-label` branch, upserted by item URL |
-| Example retrieval | Newest 100 corrections → embedding cosine similarity → top 15 (>0.69, dedup >0.98); all of them when ≤15 exist | Small stores (≤30): agent reads the raw store. Larger stores: a deterministic BM25 prefilter ranks the whole store → top 25 candidates → agent selects up to 15 most similar in-context, skipping near-duplicates and unrelated entries |
-| "Bot was active here" check | GraphQL timeline query for bot `LabeledEvent`s | `predictions.jsonl` lookup (cheaper, no extra API call) |
-| Learning scope | Per deployment | Per repository (structural — the branch lives in the repo) |
+| Concept | auto-label |
+| --- | --- |
+| Model | Claude Haiku (default; engine configurable) |
+| Label set | All repo labels minus `excluded-labels` (markdown body); optionally pin `allowed:` (frontmatter) |
+| Labeling guidelines | `<repository_guidelines>` block in the markdown body |
+| Correction storage | JSONL on the `memory/auto-label` branch, upserted by item URL |
+| Example retrieval | Small stores (≤30): agent reads the raw store. Larger stores: a deterministic BM25 prefilter ranks the whole store → top 25 candidates → agent selects up to 15 most similar in-context, skipping near-duplicates and unrelated entries |
+| "Bot was active here" check | `predictions.jsonl` lookup on the memory branch |
+| Learning scope | Per repository (structural — the branch lives in the repo) |
 
 Feedback history is not exported from Dosu; the workflow starts learning fresh from its first correction.
 
