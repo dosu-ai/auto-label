@@ -35,7 +35,7 @@ One workflow, two modes, selected by the triggering event:
 1. **Labeling mode** (issue/PR `opened`): the agent reads the item (title, body, and for PRs the changed files + a diff summary), builds a table of your repo's labels minus `excluded-labels`, pulls the most similar past corrections as few-shot examples, predicts, self-checks to prune redundant labels, and applies the result via the `add-labels` safe output. It records what it applied in `predictions.jsonl`.
 2. **Feedback mode** (issue/PR `labeled`/`unlabeled` by a human): if the item is one the workflow previously labeled, the agent snapshots the item's *current* labels — removed labels are gone, added labels are present, kept labels are reinforced — and upserts that as the ground-truth entry in `feedback-issue.jsonl` or `feedback-pull_request.jsonl`.
 
-Example retrieval scales in two regimes: stores of ≤30 corrections are read whole, and past that a deterministic BM25 prefilter (a `pre-agent-steps:` script, zero model cost) ranks the entire store against the new item and hands the agent the top 25 candidates to rerank — up to 15 are used per prediction, and prompt tokens stay flat as the store grows.
+Example retrieval scales in two regimes: stores of ≤30 corrections are read whole, and past that a deterministic BM25 prefilter (a `pre-agent-steps:` script, zero model cost) ranks the entire store against the new item and hands the agent the top 25 candidates to rerank — up to 15 are used per prediction, so prompt tokens are capped no matter how large the store grows.
 
 All state lives on a `memory/auto-label` branch in your repository (managed by gh-aw's [repo-memory](https://github.github.com/gh-aw/reference/repo-memory/)): per-repo by construction, hand-editable, and resettable by deleting the branch.
 
@@ -181,7 +181,7 @@ Toggles live in the `env:` block at the top of the file: `SIZE_LABELS` / `LGTM_L
 
 ## Tips
 
-- **Billing** — usage is charged to your engine secret. Every new issue/PR and human label change triggers a run; in testing each run cost ~$0.10 with Haiku (including the detection pass), flat regardless of store size. Inspect runs via **Actions** → run → agent summary, or `gh aw logs` / `gh aw audit`.
+- **Billing** — usage is charged to your engine secret. Every new issue/PR and human label change triggers a run; in testing each run cost ~$0.10 with Haiku (including the detection pass). Cost is **capped, not flat**: a populated store adds up to ~13k prompt tokens per labeling run (25 candidates × 2,000 chars), but the BM25 prefilter stops it growing beyond that no matter how large the store gets. The per-run token count is model-independent, so on a pricier engine the same overhead costs proportionally more. Inspect runs via **Actions** → run → agent summary, or `gh aw logs` / `gh aw audit`.
 - **Inspect the learning** — the store is ordinary files on the `memory/auto-label` branch (branch dropdown, or `git fetch origin memory/auto-label && git show FETCH_HEAD:feedback-issue.jsonl`); each entry is a commit named after the run that wrote it. When the BM25 prefilter ran, its ranked candidates are in the run's `agent` artifact.
 
 ## Uninstall
