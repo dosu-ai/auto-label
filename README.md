@@ -9,7 +9,7 @@ It is an open-source replication of [Dosu](https://dosu.dev)'s hosted auto-label
 - Labels new issues and PRs from your repository's existing label set (with descriptions)
 - Prefers specific labels, prefers fewer labels, applies none when unsure
 - Records human label corrections to a `memory/auto-label` git branch in your repo
-- Uses up to 15 corrections as few-shot examples per prediction — the whole store during cold start, and once the store outgrows ~30 entries, a zero-cost BM25 prefilter ranks all of it and hands the agent the top 25 candidates
+- Uses up to 15 corrections as few-shot examples per prediction — the whole store during cold start, and once the store outgrows ~30 entries, a BM25 prefilter script ranks all of it and hands the agent the top 25 candidates
 - Only learns from corrections to items it labeled itself, and ignores bot label changes
 - Write volume is capped by compiled `safe-outputs` (`add-labels` → `max:`, default 5 per item)
 - Measured on this repo with Haiku: ~$0.10 and ~35s of model time per run (total wall time ~4–5 min, mostly Actions overhead)
@@ -37,7 +37,7 @@ One workflow, two modes, selected by the triggering event:
 
 All three files live on a `memory/auto-label` branch in your repository (managed by gh-aw's [repo-memory](https://github.github.com/gh-aw/reference/repo-memory/)), so the learning is per-repo by construction, inspectable with `git log`, and resettable by deleting the branch.
 
-Two details you get for free from GitHub Actions:
+Two details from GitHub Actions:
 
 - Labels applied by the workflow itself (via the default `GITHUB_TOKEN`) don't trigger new workflow runs, so the bot never learns from its own actions.
 - Concurrency is grouped per issue/PR number, so rapid label changes on one item collapse into the latest run, and the per-item upsert keeps the store consistent. Adding five labels at once fires five runs, but the group cancels all except the last — which snapshots all five labels in a single feedback entry anyway.
@@ -49,7 +49,7 @@ The compiled `auto-label.lock.yml` is a six-job pipeline built around one invari
 | Job | Role |
 | --- | --- |
 | `activation` | Gate + prompt factory: role/fork checks, token-spend guardrail, renders the prompt |
-| `agent` | The AI, read-only: runs the BM25 prefilter, then Claude with read-only GitHub tools inside a network firewall. "Applying a label" just writes a request to an outputs file |
+| `agent` | The AI, read-only: runs the BM25 prefilter, then the LLM with read-only GitHub tools inside a network firewall. "Applying a label" just writes a request to an outputs file |
 | `detection` | An independent second model pass (same engine/model, no tools, never sees the original prompt) that scans the agent's output for prompt injection, exfiltration, or malicious content |
 | `safe_outputs` | The only job with `issues: write`: validates the agent's requests against the compiled caps/allowlists and executes the label API calls — only if `detection` passed |
 | `push_repo_memory` | Validates size/extension limits and commits the memory files to `memory/auto-label`, replaying onto the latest remote state if runs raced |
@@ -57,8 +57,8 @@ The compiled `auto-label.lock.yml` is a six-job pipeline built around one invari
 
 Notes for PR authors and maintainers:
 
-- On pull requests the jobs appear in the **PR checks** UI like CI. Don't add them to required checks — it's a labeler; an API hiccup shouldn't block merges.
-- The workflow deliberately does **not** trigger on `synchronize`, so pushing new commits to a PR doesn't burn another run — it labels once at open, then only reacts to label changes.
+- On pull requests the jobs appear in the **PR checks** UI like CI. Don't add them to required checks, it's a labeler, an API hiccup shouldn't block merges.
+- The workflow deliberately does **not** trigger on `synchronize`, so pushing new commits to a PR doesn't burn another run. It labels once at open, then only reacts to label changes.
 - No-op runs (nothing to label, or a label change that isn't a learnable correction) are logged in the run summary but not reported as issues (`noop: report-as-issue: false`).
 
 ## Repository layout
@@ -162,7 +162,7 @@ To migrate by hand, follow [`dosu_migration.md`](dosu_migration.md) directly.
 | Label set | Selected in Agent settings | All repo labels minus `excluded-labels` (markdown body); optionally pin `allowed:` (frontmatter) |
 | Labeling guidelines | Agent settings guidelines | `<repository_guidelines>` block in the markdown body |
 | Correction storage | `auto_label_feedback` Postgres table, upserted by item URL | JSONL on the `memory/auto-label` branch, upserted by item URL |
-| Example retrieval | Newest 100 corrections → `text-embedding-ada-002` cosine similarity → top 15 (>0.69, dedup >0.98); all of them when ≤15 exist | Small stores (≤30): agent reads the raw store. Larger stores: a deterministic BM25 prefilter ranks the whole store → top 25 candidates → agent selects up to 15 most similar in-context, skipping near-duplicates and unrelated entries |
+| Example retrieval | Newest 100 corrections → embedding cosine similarity → top 15 (>0.69, dedup >0.98); all of them when ≤15 exist | Small stores (≤30): agent reads the raw store. Larger stores: a deterministic BM25 prefilter ranks the whole store → top 25 candidates → agent selects up to 15 most similar in-context, skipping near-duplicates and unrelated entries |
 | "Bot was active here" check | GraphQL timeline query for bot `LabeledEvent`s | `predictions.jsonl` lookup (cheaper, no extra API call) |
 | Learning scope | Per deployment | Per repository (structural — the branch lives in the repo) |
 
