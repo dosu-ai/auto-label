@@ -214,6 +214,7 @@ Behavior notes:
 - Without `allowed:`, the `add-labels` safe output will create a label that doesn't exist if the agent hallucinates one — the prompt forbids selecting outside the repo's label table, but pinning `allowed:` makes it impossible.
 - PRs opened **from forks are skipped by default** (a gh-aw guard). To label fork PRs, uncomment `forks: ["*"]` under `pull_request:` in the frontmatter and recompile — see [fork support](https://github.github.com/gh-aw/reference/fork-support/) for the tradeoffs.
 - `roles: all` is required so issues opened by any user get labeled. Label-change (feedback) events still effectively require triage access, since GitHub only lets those users change labels.
+- **Branch protection**: rules scoped to `main`/your default branch don't affect this workflow. But a rule whose pattern captures `memory/auto-label` (e.g. a ruleset targeting all branches) breaks the memory push — require-PR, signed-commits, and push-restriction requirements all reject the Actions bot's direct push, and every run turns red at the `push_repo_memory` job (labeling itself keeps working). Fix by adding `memory/**` to the ruleset's exclude patterns or granting the repository's GitHub Actions integration bypass. Force-push blocking is fine at any scope — the workflow never force-pushes; it replays onto the latest remote state.
 
 ## Tips
 
