@@ -156,7 +156,7 @@ section when changing policy (keep the names unchanged in later steps).
 
 | Parameter | Meaning | Default |
 | --------- | ------- | ------- |
-| `excluded-labels` | Labels never applied and never learned from. Matching is case-insensitive and by substring (an entry `stale` also excludes `Stale` and `stale-bot`) | `stale`, `help wanted`, `agentic-workflows` |
+| `excluded-labels` | Labels never applied and never learned from. Matching is case-insensitive and by substring (an entry `stale` also excludes `Stale` and `stale-bot`) | `stale`, `help wanted`, `agentic-workflows`, `size:`, `lgtm` |
 | `max-examples` | Maximum past corrections used as few-shot examples per prediction | 15 |
 | `retrieval-window` | Only the newest N feedback entries are considered when selecting examples without a prefilter (with the BM25 prefilter active, the whole store is ranked instead) | 100 |
 | `max-example-length` | Maximum characters of item content stored per feedback entry | 2000 |

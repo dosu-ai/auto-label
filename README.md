@@ -21,6 +21,7 @@ It is an open-source replication of [Dosu](https://dosu.dev)'s hosted auto-label
 - [Repository layout](#repository-layout)
 - [Installation](#installation)
 - [Migrating from Dosu's auto-labelling](#migrating-from-dosus-auto-labelling)
+- [Size and LGTM labels (optional companion)](#size-and-lgtm-labels-optional-companion)
 - [Customization](#customization)
 - [Security notes](#security-notes)
 - [Tips](#tips)
@@ -146,6 +147,8 @@ https://raw.githubusercontent.com/dosu-ai/auto-label/main/dosu_migration.md
 Carry over my existing Dosu auto-label settings so behavior stays the same. My settings:
 - selected labels: all repository labels except `wontfix` and `duplicate`
 - guidelines: "Prefer area/* labels; only use `question` when no other label fits."
+- size labels: enabled
+- LGTM label: enabled
 
 Use the Claude engine. Install non-interactively, map my settings, then stop before
 committing so I can review — and remind me to add the ANTHROPIC_API_KEY secret and turn
@@ -154,7 +157,7 @@ off Dosu's auto-labelling for this repo.
 
 To migrate by hand, follow [`dosu_migration.md`](dosu_migration.md) directly.
 
-**Turning off Dosu's auto-labelling** (so the two systems don't label the same items): auto-labeling is configured per Agent in the Dosu app. In [app.dosu.dev](https://app.dosu.dev), open **Agents**, select the GitHub Agent for the repository, then disable **Auto-Label Issues** (in the Issues settings) and **Auto-Label Pull Requests** (in the Pull Requests settings) — or deselect every allowed label, which has the same effect. Disabling auto-labeling also stops Dosu's correction capture for the repo. Note the PR **Add Size Labels** and **Add LGTM Label** toggles are separate Dosu features that this workflow does not replace — leave them as you like. See [Dosu's auto-labeling docs](https://app.dosu.dev/documents/19023667-75d8-48b4-ae7c-dff60fdb7219).
+**Turning off Dosu's auto-labelling** (so the two systems don't label the same items): auto-labeling is configured per Agent in the Dosu app. In [app.dosu.dev](https://app.dosu.dev), open **Agents**, select the GitHub Agent for the repository, then disable **Auto-Label Issues** (in the Issues settings) and **Auto-Label Pull Requests** (in the Pull Requests settings) — or deselect every allowed label, which has the same effect. Disabling auto-labeling also stops Dosu's correction capture for the repo. The PR **Add Size Labels** and **Add LGTM Label** toggles are separate Dosu features with their own switches — if you use them, install the [companion workflow](#size-and-lgtm-labels-optional-companion) as a replacement before turning them off. See [Dosu's auto-labeling docs](https://app.dosu.dev/documents/19023667-75d8-48b4-ae7c-dff60fdb7219).
 
 | Concept | auto-label |
 | --- | --- |
@@ -167,6 +170,28 @@ To migrate by hand, follow [`dosu_migration.md`](dosu_migration.md) directly.
 | Learning scope | Per repository (structural — the branch lives in the repo) |
 
 Feedback history is not exported from Dosu; the workflow starts learning fresh from its first correction.
+
+## Size and LGTM labels (optional companion)
+
+Dosu's other two PR labeling features — **size labels** (`size:XS`–`size:XXL` by diff size) and the **LGTM label** (applied when a reviewer with write access approves) — are pure functions of PR metadata, so they don't need an AI model. This repo ships them as a plain GitHub Actions companion workflow, [`workflows/pr-size-lgtm.yml`](workflows/pr-size-lgtm.yml): no engine, no secrets, runs in seconds, free.
+
+Install by copying the file (no compile step — it is not an agentic workflow):
+
+```bash
+curl -fsSL -o .github/workflows/pr-size-lgtm.yml \
+  https://raw.githubusercontent.com/dosu-ai/auto-label/main/workflows/pr-size-lgtm.yml
+git add .github/workflows/pr-size-lgtm.yml
+git commit -m "Add PR size + LGTM labels companion workflow"
+git push
+```
+
+Toggles live in the `env:` block at the top of the file — set `SIZE_LABELS` / `LGTM_LABEL` to `"true"` or `"false"` per feature, and tune the size thresholds, the excluded-file globs (lockfiles and generated code don't count toward size), and the label names there too.
+
+Behavior notes:
+
+- Size labels are recomputed on every push (`synchronize`) and swap rather than stack — `size:M` is removed when the PR grows to `size:L`. It labels fork PRs too: the workflow uses `pull_request_target`, which is safe here because it never checks out or executes PR code (keep it that way if you edit it).
+- LGTM reconciles from the full review state (latest state-changing review per reviewer), so it is added on a qualifying approval and removed again if that approval is dismissed. Labels are created automatically if they don't exist.
+- The main workflow's `excluded-labels` defaults include `size:` and `lgtm`, so the learner never applies these labels itself and never treats them as corrections — mechanical labels stay out of the training data. Keep those entries if you run this companion (or any other size/LGTM bot).
 
 ## Customization
 
@@ -198,7 +223,7 @@ Feedback history is not exported from Dosu; the workflow starts learning fresh f
 
 ## Uninstall
 
-Delete `.github/workflows/auto-label.md` and `.github/workflows/auto-label.lock.yml`, commit, and optionally delete the `memory/auto-label` branch to remove the learned corrections.
+Delete `.github/workflows/auto-label.md` and `.github/workflows/auto-label.lock.yml` (and `.github/workflows/pr-size-lgtm.yml` if you installed the companion), commit, and optionally delete the `memory/auto-label` branch to remove the learned corrections.
 
 ## Additional Resources
 

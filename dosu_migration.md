@@ -34,6 +34,8 @@ defaults when a value is unknown.
     (Dosu default: none)
   - `surfaces` — whether auto-labelling was enabled for issues, PRs, or both
     (Dosu default: both)
+  - `size_labels` — whether Dosu's Add Size Labels was enabled (Dosu default: off)
+  - `lgtm_label` — whether Dosu's Add LGTM Label was enabled (Dosu default: off)
 - `ai_engine` — `claude`, `copilot`, or `codex` (default: `claude`, model Haiku —
   the same model family Dosu uses)
 
@@ -50,6 +52,8 @@ around by default — **all repository labels minus an exclude list**. Map expli
 | Surfaces (issues/PRs) | Toggles in Agent settings | `on:` triggers | YAML frontmatter |
 | Max labels per item | — | `safe-outputs` → `add-labels` → `max:` (default 5) | YAML frontmatter |
 | Learned corrections | Dosu's database | `memory/auto-label` branch (starts empty) | Managed automatically |
+| Size labels | Add Size Labels toggle | Companion workflow, `SIZE_LABELS` env toggle | `pr-size-lgtm.yml` (plain Actions, Step 5) |
+| LGTM label | Add LGTM Label toggle | Companion workflow, `LGTM_LABEL` env toggle | `pr-size-lgtm.yml` (plain Actions, Step 5) |
 
 Mapping `selected_labels`:
 
@@ -159,7 +163,25 @@ gh aw compile auto-label
 If you changed **only** the markdown body (excluded labels, guidelines), skip this —
 the existing `.lock.yml` imports the body at runtime.
 
-### Step 5 — Configure the engine secret
+### Step 5 — Optional: install the size/LGTM companion workflow
+
+Only if the user had **Add Size Labels** or **Add LGTM Label** enabled in Dosu
+(`size_labels` / `lgtm_label` inputs). These are deterministic features replaced by a
+plain (non-agentic) Actions workflow — no engine, no secrets, no compile:
+
+```bash
+curl -fsSL -o .github/workflows/pr-size-lgtm.yml \
+  https://raw.githubusercontent.com/dosu-ai/auto-label/main/workflows/pr-size-lgtm.yml
+```
+
+Then edit the `env:` block at the top of the file to match the user's settings: set
+`SIZE_LABELS` and `LGTM_LABEL` each to `"true"` or `"false"`. If the user had only one
+of the two features, disable the other. Do not add a checkout step to this workflow —
+it uses `pull_request_target` and is safe only while it never executes PR code.
+
+Skip this step entirely if the user had neither feature enabled.
+
+### Step 6 — Configure the engine secret
 
 The secret cannot be set by the agent's own credentials — it must be the customer's key.
 Add it in the repo (Settings → Secrets and variables → Actions → New repository secret):
@@ -174,7 +196,7 @@ You may run `gh secret set {SECRET_NAME} --repo {repo}` to set it interactively,
 not paste, echo, or hardcode the key value** — let the user supply it at the prompt or via
 the GitHub UI.
 
-### Step 6 — Commit and push
+### Step 7 — Commit and push
 
 ```bash
 git add .github/ .gitattributes
@@ -184,7 +206,7 @@ git push
 
 Prefer a branch + PR if the repo protects `main`. Do not commit unrelated untracked files.
 
-### Step 7 — Verify
+### Step 8 — Verify
 
 The workflow is event-driven (no schedule). Verify with a throwaway issue:
 
@@ -202,7 +224,7 @@ and clean up the test issue afterward.
 
 If a run fails, inspect it with `gh aw logs` / `gh aw audit` and recheck the secret.
 
-### Step 8 — Turn off Dosu's auto-labelling
+### Step 9 — Turn off Dosu's auto-labelling
 
 Tell the user to disable Dosu's auto-labelling for this repository so the two systems
 don't label the same items — leaving both on double-labels new items and pollutes both
@@ -231,9 +253,9 @@ toggles — leave them per the user's preference:
   `allowed-labels:` instead of `allowed:`, bad indentation under `safe-outputs`, or
   putting `roles:` at the top level instead of under `on:`.
 - Run fails immediately → the engine secret is usually missing or misnamed; confirm it
-  matches the table in Step 5 for the selected engine.
+  matches the table in Step 6 for the selected engine.
 - Workflow never triggers on new issues → the `.lock.yml` wasn't committed, or Actions
-  is disabled; re-check Steps 4 and 6.
+  is disabled; re-check Steps 4 and 7.
 - No feedback recorded after a label change → expected if the workflow didn't label
   that item (it only learns from corrections to its own predictions), or if the actor
   was a bot.
