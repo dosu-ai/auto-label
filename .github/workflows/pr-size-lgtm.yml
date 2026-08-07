@@ -10,6 +10,7 @@
 # run anything from the PR branch here.
 
 name: pr-size-lgtm
+run-name: "pr-size-lgtm: PR #${{ github.event.pull_request.number }}"
 
 on:
   pull_request_target:
