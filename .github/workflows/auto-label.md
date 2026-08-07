@@ -9,7 +9,9 @@ on:
   issues:
     types: [opened, labeled, unlabeled]
   pull_request:
-    types: [opened, labeled, unlabeled]
+    # ready_for_review re-evaluates draft PRs once marked ready, matching
+    # Dosu's hosted behavior (drafts often open as stubs).
+    types: [opened, ready_for_review, labeled, unlabeled]
     # PRs opened from forks are skipped by default. To also label fork PRs,
     # uncomment the next line (any fork can then trigger a run) and recompile:
     # forks: ["*"]
@@ -197,7 +199,8 @@ The triggering item (exactly one is set): issue number
 **Mode selection**: if the changed label id above is a number, a label was added
 or removed — run in Feedback mode. If it is empty or still shows raw
 dollar-brace placeholder text instead of a value (that just means the event
-carried no label), the item was just opened — run in Labeling mode. The same
+carried no label), the item was just opened or marked ready for review — run in
+Labeling mode. The same
 applies to the item numbers above: raw placeholder text means that field is not
 set for this event. (Whether the label was added or removed does not matter:
 feedback always snapshots the item's current labels.)

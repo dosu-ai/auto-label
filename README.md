@@ -57,7 +57,7 @@ The compiled `auto-label.lock.yml` is a six-job pipeline built around one invari
 | `push_repo_memory` | The only job with `contents: write`: validates size/extension limits and commits the memory files to `memory/auto-label` |
 | `conclusion` | Assembles the run summary (the "agentic conversation" view) |
 
-On pull requests the jobs appear in the PR checks UI — don't make them required; an API hiccup shouldn't block merges. There is deliberately no `synchronize` trigger: a PR is labeled once at open, and pushing commits doesn't burn runs. No-op runs are logged in the run summary, not reported as issues.
+On pull requests the jobs appear in the PR checks UI — don't make them required; an API hiccup shouldn't block merges. There is deliberately no `synchronize` trigger: a PR is labeled at open (and again when a draft is marked ready for review, matching Dosu's hosted behavior), but pushing commits doesn't burn runs. No-op runs are logged in the run summary, not reported as issues.
 
 ## Repository layout
 
