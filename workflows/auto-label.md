@@ -40,6 +40,39 @@ tools:
 # ranked candidates to /tmp/gh-aw/agent/ (uploaded as a run artifact) so
 # retrieval is inspectable per run. Constants (MIN_STORE, TOP_K) live here.
 pre-agent-steps:
+  # Edit-grace delay: wait until a newly opened item is at least this old
+  # before labeling, so authors can finish post-submit edits. Pipeline setup
+  # latency counts toward the window, so with the defaults this usually
+  # sleeps little or nothing. Set to "0" for repos with issue templates where
+  # descriptions are complete at open. Applies only to `opened` events —
+  # never to ready_for_review or feedback runs. Recompile after changes.
+  - name: Edit-grace delay
+    env:
+      GRACE_ISSUES_SECONDS: "60"
+      GRACE_PRS_SECONDS: "0"
+    run: |
+      python3 <<'SCRIPT'
+      import json, os, time
+      from datetime import datetime, timezone
+
+      p = os.environ.get("GITHUB_EVENT_PATH")
+      if not p or not os.path.exists(p):
+          raise SystemExit(0)
+      ev = json.load(open(p))
+      if ev.get("label") or ev.get("action") != "opened":
+          print("edit grace: not an opened event - no delay")
+          raise SystemExit(0)
+      item = ev.get("pull_request") or ev.get("issue")
+      if not item:
+          raise SystemExit(0)
+      key = "GRACE_PRS_SECONDS" if ev.get("pull_request") else "GRACE_ISSUES_SECONDS"
+      grace = max(0, int(os.environ.get(key, "0")))
+      created = datetime.fromisoformat(item["created_at"].replace("Z", "+00:00"))
+      elapsed = (datetime.now(timezone.utc) - created).total_seconds()
+      remaining = max(0.0, grace - elapsed)
+      print(f"edit grace: {grace}s configured, {elapsed:.0f}s elapsed since open, sleeping {remaining:.0f}s")
+      time.sleep(remaining)
+      SCRIPT
   - name: Extract label policy for the agent
     env:
       WORKFLOW_NAME: ${{ github.workflow }}
