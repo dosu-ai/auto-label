@@ -12,6 +12,7 @@ It is an open-source replication of [Dosu](https://dosu.dev)'s hosted auto-label
 - Only learns from corrections to items it labeled itself, and ignores bot label changes
 - Never removes labels and never re-labels an item after opening; human labeling always wins
 - Write volume is capped by compiled `safe-outputs` (`add-labels` → `max:`, default 5 per item)
+- Also comes with separate non-LLM workflows for size labels and LGTM labelling
 
 ## Table of contents
 
@@ -39,7 +40,7 @@ Example retrieval scales in two regimes: stores of ≤30 corrections are read wh
 
 All state lives on a `memory/auto-label` branch in your repository (managed by gh-aw's [repo-memory](https://github.github.com/gh-aw/reference/repo-memory/)): per-repo by construction, and you can edit it by hand or reset it by deleting the branch.
 
-Two details you get for free from GitHub Actions:
+Two details from GitHub Actions:
 
 - Labels applied by the workflow itself (via the default `GITHUB_TOKEN`) don't trigger new workflow runs, so the bot never learns from its own actions.
 - Runs are concurrency-grouped per issue/PR number, so rapid label changes collapse into the latest run. Adding five labels at once ends as a single snapshot of all five.
@@ -150,7 +151,7 @@ committing so I can review — and remind me to add the ANTHROPIC_API_KEY secret
 off Dosu's auto-labelling for this repo.
 ```
 
-To migrate by hand, follow [`agentic-installation.md`](agentic-installation.md) directly. Afterward, turn off Dosu's auto-labelling so the two systems don't label the same items: in [app.dosu.dev](https://app.dosu.dev) open **Agents**, select the repo's GitHub Agent, and disable **Auto-Label Issues** and **Auto-Label Pull Requests** (deselecting every allowed label is equivalent; this also stops Dosu's correction capture). If you used Dosu's **Add Size Labels** or **Add LGTM Label**, install the [companion workflow](#size-and-lgtm-labels-optional-companion) as their replacement first. See [Dosu's auto-labeling docs](https://app.dosu.dev/documents/19023667-75d8-48b4-ae7c-dff60fdb7219).
+To migrate by hand, follow [`agentic-installation.md`](agentic-installation.md) directly. Afterward, turn off Dosu's auto-labelling so the two systems don't label the same items: in [app.dosu.dev](https://app.dosu.dev) open **Agents**, select the repo's GitHub Agent, and disable **Auto-Label Issues** and **Auto-Label Pull Requests** (deselecting every allowed label is equivalent; this also stops Dosu's correction capture). If you used Dosu's **Add Size Labels** or **Add LGTM Label**, you can also install the [companion workflow](#size-and-lgtm-labels-optional-companion) as their replacement. See [Dosu's auto-labeling docs](https://app.dosu.dev/documents/19023667-75d8-48b4-ae7c-dff60fdb7219).
 
 | Concept | auto-label |
 | --- | --- |
