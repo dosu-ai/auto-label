@@ -86,14 +86,20 @@ The workflow defaults to Claude Haiku (`engine: id: claude, model: haiku`), so u
 
 ### Option A: hand it to a coding agent (recommended)
 
-Paste this prompt into a coding agent with shell and `gh` CLI access (Claude Code, Copilot, Codex, or similar). It follows [`agentic-installation.md`](agentic-installation.md), which handles prerequisites, install, compile, and a smoke test:
+Paste this prompt into a coding agent with shell and `gh` CLI access (Claude Code, Copilot, Codex, or similar). It follows [`agentic-installation.md`](agentic-installation.md), which handles prerequisites, install, compile, and a smoke test. **Customize the settings block first** (those shown are examples; delete any line to keep its default):
 
 ```
 Install auto-label into this repository by following
 https://raw.githubusercontent.com/dosu-ai/auto-label/main/agentic-installation.md
 
-Use the Claude engine. Install non-interactively, then stop before committing so I can
-review — and remind me to add the ANTHROPIC_API_KEY secret.
+My settings:
+- selected labels: all repository labels except `wontfix` and `duplicate`
+- guidelines: "Prefer area/* labels; only use `question` when no other label fits."
+- size labels: enabled
+- LGTM label: enabled
+
+Use the Claude engine. Install non-interactively, apply my settings, then stop before
+committing so I can review — and remind me to add the ANTHROPIC_API_KEY secret.
 ```
 
 ### Option B: add-wizard
