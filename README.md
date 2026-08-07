@@ -84,7 +84,19 @@ The two `auto-label.md` files should stay in sync; when `.github/workflows/` is 
 
 The workflow defaults to Claude Haiku (`engine: id: claude, model: haiku`), so use `ANTHROPIC_API_KEY` unless you change the engine and recompile.
 
-### Option A: add-wizard (recommended)
+### Option A: hand it to a coding agent (recommended)
+
+Paste this prompt into a coding agent with shell and `gh` CLI access (Claude Code, Copilot, Codex, or similar). It follows [`agentic-installation.md`](agentic-installation.md), which handles prerequisites, install, compile, and a smoke test:
+
+```
+Install auto-label into this repository by following
+https://raw.githubusercontent.com/dosu-ai/auto-label/main/agentic-installation.md
+
+Use the Claude engine. Install non-interactively, then stop before committing so I can
+review — and remind me to add the ANTHROPIC_API_KEY secret.
+```
+
+### Option B: add-wizard
 
 Run from a clone of the repository where you want the bot (you need write access):
 
@@ -96,7 +108,7 @@ gh aw add-wizard dosu-ai/auto-label/auto-label
 git pull
 ```
 
-### Option B: Manual setup
+### Option C: manual setup
 
 ```bash
 gh auth login
@@ -115,11 +127,11 @@ git push
 
 ## Migrating from Dosu's auto-labelling
 
-**Prefer to hand this to a coding agent?** Paste the prompt below — it follows [`dosu_migration.md`](dosu_migration.md) to install the workflow and map your Dosu settings. **Replace the values with your own** (those shown are examples):
+The install guide doubles as the migration guide: give a coding agent the same [`agentic-installation.md`](agentic-installation.md) prompt plus your Dosu settings, and it maps them onto the workflow config. **Replace the values with your own** (those shown are examples):
 
 ```
 Migrate this repository from Dosu's hosted auto-labelling to auto-label by following
-https://raw.githubusercontent.com/dosu-ai/auto-label/main/dosu_migration.md
+https://raw.githubusercontent.com/dosu-ai/auto-label/main/agentic-installation.md
 
 Carry over my existing Dosu auto-label settings so behavior stays the same. My settings:
 - selected labels: all repository labels except `wontfix` and `duplicate`
@@ -132,7 +144,7 @@ committing so I can review — and remind me to add the ANTHROPIC_API_KEY secret
 off Dosu's auto-labelling for this repo.
 ```
 
-To migrate by hand, follow [`dosu_migration.md`](dosu_migration.md) directly. Afterward, turn off Dosu's auto-labelling so the two systems don't label the same items: in [app.dosu.dev](https://app.dosu.dev) open **Agents**, select the repo's GitHub Agent, and disable **Auto-Label Issues** and **Auto-Label Pull Requests** (deselecting every allowed label is equivalent; this also stops Dosu's correction capture). If you used Dosu's **Add Size Labels** or **Add LGTM Label**, install the [companion workflow](#size-and-lgtm-labels-optional-companion) as their replacement first. See [Dosu's auto-labeling docs](https://app.dosu.dev/documents/19023667-75d8-48b4-ae7c-dff60fdb7219).
+To migrate by hand, follow [`agentic-installation.md`](agentic-installation.md) directly. Afterward, turn off Dosu's auto-labelling so the two systems don't label the same items: in [app.dosu.dev](https://app.dosu.dev) open **Agents**, select the repo's GitHub Agent, and disable **Auto-Label Issues** and **Auto-Label Pull Requests** (deselecting every allowed label is equivalent; this also stops Dosu's correction capture). If you used Dosu's **Add Size Labels** or **Add LGTM Label**, install the [companion workflow](#size-and-lgtm-labels-optional-companion) as their replacement first. See [Dosu's auto-labeling docs](https://app.dosu.dev/documents/19023667-75d8-48b4-ae7c-dff60fdb7219).
 
 | Concept | auto-label |
 | --- | --- |

@@ -1,25 +1,30 @@
-# Dosu Auto-Labelling → auto-label Migration Guide
+# auto-label agentic installation guide
 
 A prompt for a coding agent (Claude Code, Copilot, Codex, or similar with shell + `gh`
-CLI access) to migrate a repository off Dosu's hosted auto-labelling onto
-[auto-label](https://github.com/dosu-ai/auto-label), the open-source AI auto-labeler
-built on [GitHub Agentic Workflows](https://github.github.com/gh-aw/).
+CLI access) to install [auto-label](https://github.com/dosu-ai/auto-label), the
+open-source AI auto-labeler built on
+[GitHub Agentic Workflows](https://github.github.com/gh-aw/), into a repository. It
+also covers migrating from Dosu's hosted auto-labelling, since the two behave the same.
 
 A human can also follow these steps directly.
+
+**Not coming from Dosu?** Every step still applies; treat the two Dosu-specific ones
+generically. Step 3 becomes "set your label policy and guidelines from scratch" (all
+fields have working defaults), and Step 9 becomes "turn off any other labeling bot so
+two systems don't label the same items."
 
 ---
 
 ## Context
 
-Dosu's hosted auto-labelling reads each new issue or PR and predicts labels from the
-label set selected in the repo's Agent settings, learning from human corrections over
-time. The replacement is **auto-label**: the same behavior (prediction from your
-existing labels plus in-context learning from corrections) running as an event-driven
-GitHub Actions workflow in the target repository. The customer owns and hosts it, and
-the learned corrections live on a `memory/auto-label` branch in their own repo.
+**auto-label** reads each new issue or PR and predicts labels from the repository's
+existing label set, learning from human corrections over time. It runs as an
+event-driven GitHub Actions workflow in the target repository. The user owns and hosts
+it, and the learned corrections live on a `memory/auto-label` branch in their own repo.
 
-Your job is to install it and carry the customer's existing Dosu settings across so
-behavior does not silently change.
+This matches the behavior of Dosu's hosted auto-labelling, so it is a drop-in
+replacement. Your job is to install it; when the user is migrating from Dosu, also
+carry their existing Dosu settings across so behavior does not silently change.
 
 ## Inputs
 
@@ -79,7 +84,7 @@ correction. Tell the user this explicitly.
 
 ---
 
-## Migration steps
+## Installation steps
 
 ### Step 1 — Validate prerequisites
 
@@ -183,7 +188,7 @@ it uses `pull_request_target` and is safe only while it never executes PR code.
 
 ### Step 6 — Configure the engine secret
 
-The secret cannot be set by the agent's own credentials; it must be the customer's key.
+The secret cannot be set by the agent's own credentials; it must be the user's key.
 Add it in the repo (Settings → Secrets and variables → Actions → New repository secret):
 
 | Engine | Required secret |
@@ -200,7 +205,7 @@ the GitHub UI.
 
 ```bash
 git add .github/ .gitattributes
-git commit -m "chore: migrate from Dosu auto-labelling to auto-label"
+git commit -m "chore: install auto-label workflow"
 git push
 ```
 
@@ -269,10 +274,10 @@ companion replaces them); otherwise leave them per the user's preference.
 
 ## Output — summarize when done
 
-1. Repository migrated
+1. Repository installed into
 2. Config applied: excluded labels / allowlist, guidelines, surfaces, engine, and
    whether the size/LGTM companion was installed and how its toggles were set
-   (call out any delta from the customer's old Dosu values)
+   (when migrating from Dosu, call out any delta from the user's old Dosu values)
 3. Whether the smoke-test run succeeded (labeling and feedback capture)
 4. Remaining manual steps for the user (add API key secret, disable Dosu
    auto-labelling including Size/LGTM toggles if replaced, optionally enable fork PRs)
