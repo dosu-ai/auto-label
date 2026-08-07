@@ -13,8 +13,8 @@ A human can also follow these steps directly.
 
 Dosu's hosted auto-labelling reads each new issue or PR and predicts labels from the
 label set selected in the repo's Agent settings, learning from human corrections over
-time. The replacement is **auto-label**: the same behavior — prediction from your
-existing labels plus in-context learning from corrections — running as an event-driven
+time. The replacement is **auto-label**: the same behavior (prediction from your
+existing labels plus in-context learning from corrections) running as an event-driven
 GitHub Actions workflow in the target repository. The customer owns and hosts it, and
 the learned corrections live on a `memory/auto-label` branch in their own repo.
 
@@ -23,7 +23,7 @@ behavior does not silently change.
 
 ## Inputs
 
-Collect (or ask the user for) the following. Every field is optional — fall back to the
+Collect (or ask the user for) the following. Every field is optional; fall back to the
 defaults when a value is unknown.
 
 - `repo` — target repository in `owner/repo` form
@@ -43,7 +43,7 @@ defaults when a value is unknown.
 
 Dosu selects labels by allowlist in Agent settings; auto-label uses the same model,
 expressed as two case-insensitive glob lists in frontmatter (`safe-outputs` →
-`add-labels`): `allowed:` (default `["*"]` — every repository label) and `blocked:`
+`add-labels`): `allowed:` (default `["*"]`, meaning every repository label) and `blocked:`
 (the except-list, which always wins). Map explicitly:
 
 | Setting | Dosu | auto-label | Where it lives |
@@ -62,7 +62,7 @@ Mapping `selected_labels` (both modes require recompile):
   and add the exceptions to `blocked:`. Keep the existing blocked defaults.
 - If the user selected a **small explicit set**: replace `["*"]` with exactly that
   set in `allowed:` (globs supported, e.g. `"area/*"`). This is enforced at
-  infrastructure level and guarantees no new label is ever invented — the same
+  infrastructure level and guarantees no new label is ever invented, the same
   guarantee Dosu's hosted auto-labelling makes.
 
 Two things to keep straight, because they decide whether you must recompile:
@@ -95,9 +95,9 @@ it's disabled the workflow will never run.
 
 ### Step 2 — Install auto-label
 
-From a local clone of the target repo, use the **non-interactive** command (best for an
-autonomous agent — it downloads the distribution markdown and compiles the lock file
-without prompting):
+From a local clone of the target repo, use the **non-interactive** command, best for an
+autonomous agent: it downloads the distribution markdown and compiles the lock file
+without prompting.
 
 ```bash
 gh aw add dosu-ai/auto-label/auto-label
@@ -109,7 +109,7 @@ This creates:
 - `.gitattributes` — marks the `.lock.yml` as generated
 
 > **Human alternative:** `gh aw add-wizard dosu-ai/auto-label/auto-label` is
-> interactive — it prompts for the engine secret and can open a PR. Do **not** use the
+> interactive: it prompts for the engine secret and can open a PR. Do **not** use the
 > wizard from an unattended agent; it will hang waiting for input. Use `gh aw add` above.
 
 ### Step 3 — Map Dosu configuration
@@ -156,21 +156,21 @@ writes stay capped and sanitized).
 
 ### Step 4 — Recompile (whenever you touched frontmatter)
 
-If you changed **anything in the YAML frontmatter** in Step 3 — and mapping the label
-set always does (`allowed:`/`blocked:`) — recompile:
+If you changed **anything in the YAML frontmatter** in Step 3 (and mapping the label
+set always does, via `allowed:`/`blocked:`), recompile:
 
 ```bash
 gh aw compile auto-label
 ```
 
-Skip only if you changed nothing but the markdown body (guidelines, tuning values) —
+Skip only if you changed nothing but the markdown body (guidelines, tuning values);
 the existing `.lock.yml` imports the body at runtime.
 
 ### Step 5 — Optional: install the size/LGTM companion workflow
 
 Only if the user had **Add Size Labels** or **Add LGTM Label** enabled in Dosu
 (`size_labels` / `lgtm_label` inputs). These are deterministic features replaced by a
-plain (non-agentic) Actions workflow — no engine, no secrets, no compile:
+plain (non-agentic) Actions workflow that needs no engine, secrets, or compile step:
 
 ```bash
 curl -fsSL -o .github/workflows/pr-size-lgtm.yml \
@@ -178,12 +178,12 @@ curl -fsSL -o .github/workflows/pr-size-lgtm.yml \
 ```
 
 Then set `SIZE_LABELS` and `LGTM_LABEL` in the file's `env:` block to `"true"` or
-`"false"` to match the user's settings. Do not add a checkout step to this workflow —
+`"false"` to match the user's settings. Do not add a checkout step to this workflow:
 it uses `pull_request_target` and is safe only while it never executes PR code.
 
 ### Step 6 — Configure the engine secret
 
-The secret cannot be set by the agent's own credentials — it must be the customer's key.
+The secret cannot be set by the agent's own credentials; it must be the customer's key.
 Add it in the repo (Settings → Secrets and variables → Actions → New repository secret):
 
 | Engine | Required secret |
@@ -193,7 +193,7 @@ Add it in the repo (Settings → Secrets and variables → Actions → New repos
 | `codex` | `OPENAI_API_KEY` |
 
 You may run `gh secret set {SECRET_NAME} --repo {repo}` to set it interactively, but **do
-not paste, echo, or hardcode the key value** — let the user supply it at the prompt or via
+not paste, echo, or hardcode the key value**; let the user supply it at the prompt or via
 the GitHub UI.
 
 ### Step 7 — Commit and push
@@ -218,7 +218,7 @@ gh run list --workflow=auto-label.lock.yml --limit=1   # check status
 
 Confirm the run succeeds in the **Actions** tab and labels appear on the test issue
 (or the run no-ops with a reason if nothing fits). Then change a label on the test
-issue by hand and confirm a second run records the correction — the
+issue by hand and confirm a second run records the correction: the
 `memory/auto-label` branch should appear with a `feedback-issue.jsonl` commit. Close
 and clean up the test issue afterward.
 
@@ -227,7 +227,7 @@ If a run fails, inspect it with `gh aw logs` / `gh aw audit` and recheck the sec
 ### Step 9 — Turn off Dosu's auto-labelling
 
 Tell the user to disable Dosu's auto-labelling for this repository so the two systems
-don't label the same items — leaving both on double-labels new items and pollutes both
+don't label the same items. Leaving both on double-labels new items and pollutes both
 systems' feedback. Auto-labeling is configured per Agent
 ([Dosu's docs](https://app.dosu.dev/documents/19023667-75d8-48b4-ae7c-dff60fdb7219)):
 
@@ -264,13 +264,13 @@ companion replaces them); otherwise leave them per the user's preference.
   deleting it resets learning.
 - The workflow never removes labels and never re-labels after opening; human labeling
   always wins.
-- Every new issue/PR and every human label change triggers a small model run — billing
+- Every new issue/PR and every human label change triggers a small model run; billing
   goes to the engine secret's account. The companion workflow costs nothing.
 
 ## Output — summarize when done
 
 1. Repository migrated
-2. Config applied — excluded labels / allowlist, guidelines, surfaces, engine, and
+2. Config applied: excluded labels / allowlist, guidelines, surfaces, engine, and
    whether the size/LGTM companion was installed and how its toggles were set
    (call out any delta from the customer's old Dosu values)
 3. Whether the smoke-test run succeeded (labeling and feedback capture)

@@ -193,15 +193,15 @@ pre-agent-steps:
 safe-outputs:
   add-labels:
     max: 5
-    # Label policy — the single source of truth, enforced at infrastructure
+    # Label policy: the single source of truth, enforced at infrastructure
     # level (the safe-outputs job rejects anything else, whatever the model
     # says) and read by the agent at runtime to build its candidate table.
     # Both lists are case-insensitive globs. Recompile after changes.
     #
     # allowed: the allowlist. The default "*" means every repository label
     # that isn't blocked below ("except-list only" mode). Replace with an
-    # explicit list for allowlist mode, e.g. [bug, enhancement, "area/*"] —
-    # which also hard-guarantees no new label can ever be invented.
+    # explicit list for allowlist mode, e.g. [bug, enhancement, "area/*"];
+    # that also guarantees no new label can ever be invented.
     allowed: ["*"]
     # blocked: the except-list, evaluated BEFORE allowed. These labels are
     # never applied and never learned from.
