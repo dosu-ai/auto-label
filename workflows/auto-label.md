@@ -48,7 +48,7 @@ pre-agent-steps:
   # never to ready_for_review or feedback runs. Recompile after changes.
   - name: Edit-grace delay
     env:
-      GRACE_ISSUES_SECONDS: "60"
+      GRACE_ISSUES_SECONDS: "90"
       GRACE_PRS_SECONDS: "0"
     run: |
       python3 <<'SCRIPT'
