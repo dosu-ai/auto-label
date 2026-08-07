@@ -182,7 +182,7 @@ Toggles live in the `env:` block at the top of the file: `SIZE_LABELS` / `LGTM_L
 ## Tips
 
 - **Billing** — usage is charged to your engine secret. Every new issue/PR and human label change triggers a run; in testing each run cost ~$0.10 with Haiku (including the detection pass). Tokens are **capped**: a populated store adds up to ~15k prompt tokens per labeling run (25 candidates × 2,000 chars of JSON-wrapped issue text), and the BM25 prefilter stops it growing beyond that no matter how large the store gets. The per-run token count is model-independent, so on a pricier engine the same overhead costs proportionally more. Inspect runs via **Actions** → run → agent summary, or `gh aw logs` / `gh aw audit`.
-- **Inspect the learning** — the store is ordinary files on the `memory/auto-label` branch (branch dropdown, or `git fetch origin memory/auto-label && git show FETCH_HEAD:feedback-issue.jsonl`); each entry is a commit named after the run that wrote it. When the BM25 prefilter ran, its ranked candidates are in the run's `agent` artifact.
+- **Inspect the learning** — the store is ordinary files on the `memory/auto-label` branch: switch to it in the GitHub branch dropdown, or locally run `git fetch origin memory/auto-label && git show FETCH_HEAD:feedback-issue.jsonl`. Each commit on that branch is named after the workflow run that wrote it, so `git log` doubles as an audit trail. When the BM25 prefilter ran, its ranked candidates are in the run's `agent` artifact.
 
 ## Uninstall
 
