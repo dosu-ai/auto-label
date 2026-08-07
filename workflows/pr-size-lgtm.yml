@@ -23,10 +23,6 @@ permissions:
   issues: write
   contents: read
 
-concurrency:
-  group: pr-size-lgtm-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 env:
   # Feature toggles
   SIZE_LABELS: "true"
@@ -49,6 +45,11 @@ jobs:
   size:
     if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
+    # Per-job concurrency (not workflow-level): size and lgtm respond to
+    # different events and must never cancel each other's in-flight work.
+    concurrency:
+      group: pr-size-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     steps:
       - name: Apply size label
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v8
@@ -106,6 +107,9 @@ jobs:
   lgtm:
     if: github.event_name == 'pull_request_review'
     runs-on: ubuntu-latest
+    concurrency:
+      group: pr-lgtm-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     steps:
       - name: Reconcile LGTM label
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v8
