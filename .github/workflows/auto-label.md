@@ -236,7 +236,13 @@ labeling; if relevant, apply it when selecting labels.
 ## Memory files
 
 Your repo-memory directory persists across runs on a dedicated git branch. It
-contains up to three JSONL files (create each on first use):
+contains up to three JSONL files (create each on first use).
+
+**File access — read directly, never probe.** Read each file you need by its
+full path in a single attempt: a failed read just means the file doesn't exist
+yet, which is normal (cold start, or no candidates were prefiltered). Never
+Read or list a directory to check what exists first, and never read a file you
+are only going to append to — appending needs no prior read.
 
 - `feedback-issue.jsonl` — one entry per issue a human corrected
 - `feedback-pull_request.jsonl` — one entry per pull request a human corrected
@@ -286,8 +292,9 @@ If no candidate labels remain, call the `noop` safe output and stop.
 
 ### Step 3: Select similar past corrections
 
-**Prefiltered candidates**: first check for
-`/tmp/gh-aw/agent/example-candidates.jsonl`. If it exists, a deterministic
+**Prefiltered candidates**: attempt to read
+`/tmp/gh-aw/agent/example-candidates.jsonl` (a failed read means it doesn't
+exist — don't list the directory). If it exists, a deterministic
 lexical (BM25) prefilter has already ranked the entire feedback store against
 this item — use that file as your retrieval window instead of reading the raw
 store, and do not also read the raw feedback file. Each line carries a
