@@ -9,8 +9,8 @@ on:
   issues:
     types: [opened, labeled, unlabeled]
   pull_request:
-    # ready_for_review re-evaluates draft PRs once marked ready, matching
-    # Dosu's hosted behavior (drafts often open as stubs).
+    # ready_for_review re-evaluates draft PRs once marked ready
+    # (drafts often open as stubs).
     types: [opened, ready_for_review, labeled, unlabeled]
     # PRs opened from forks are skipped by default. To also label fork PRs,
     # uncomment the next line (any fork can then trigger a run) and recompile:
@@ -196,30 +196,24 @@ The triggering item (exactly one is set): issue number
 `${{ github.event.issue.number }}`, pull request number
 `${{ github.event.pull_request.number }}`.
 
-**Mode selection**: if the changed label id above is a number, a label was added
-or removed — run in Feedback mode. If it is empty or still shows raw
-dollar-brace placeholder text instead of a value (that just means the event
+**Mode selection**: if the changed label id above is a number, run in Feedback
+mode. If it is empty or shows raw dollar-brace placeholder text (the event
 carried no label), the item was just opened or marked ready for review — run in
-Labeling mode. The same
-applies to the item numbers above: raw placeholder text means that field is not
-set for this event. (Whether the label was added or removed does not matter:
-feedback always snapshots the item's current labels.)
+Labeling mode. The item numbers work the same way: placeholder text means not
+set. Added vs. removed doesn't matter — feedback always snapshots the item's
+current labels.
 
 ## Configuration
 
-Use these values everywhere they appear below. Edit only the defaults in this
-section when changing policy (keep the names unchanged in later steps).
+Use these values wherever they appear below.
 
-**Label policy** lives in this workflow's YAML frontmatter under
-`safe-outputs` → `add-labels` — the `allowed:` and `blocked:` lists (case-insensitive
-globs; `blocked` wins over `allowed`). A setup step extracts them to
-`/tmp/gh-aw/agent/label-policy.json` — read that file at the start of every run
-(do not read the workflow source file unless label-policy.json is missing; your
-instructions are already in this prompt). A label is **selectable** when it
+**Label policy**: read `/tmp/gh-aw/agent/label-policy.json` at the start of
+every run — a setup step extracts the `allowed:` and `blocked:` glob lists
+(case-insensitive; `blocked` wins) from this workflow's frontmatter. Do not
+read the workflow source file unless label-policy.json is missing; your
+instructions are already in this prompt. A label is **selectable** when it
 matches at least one `allowed` pattern and no `blocked` pattern. Selectable
-labels are the only labels you may apply or learn from. The per-run cap on
-applied labels is `max:` in the same frontmatter block; after changing any of
-these, run `gh aw compile`.
+labels are the only labels you may apply or learn from.
 
 | Parameter | Meaning | Default |
 | --------- | ------- | ------- |
@@ -251,9 +245,9 @@ are only going to append to — appending needs no prior read.
 - `feedback-pull_request.jsonl` — one entry per pull request a human corrected
 - `predictions.jsonl` — one entry per item this workflow has labeled
 
-Entry shapes (one compact JSON object per line; written here as inline code — when
-you mention these formats in your own messages, use inline code too, never fenced
-code blocks, so run summaries render correctly):
+Entry shapes, one compact JSON object per line (when quoting these in your own
+messages use inline code, never fenced blocks — fenced blocks break run
+summaries):
 
 - Feedback entry:
   `{"url": "<html url of the item>", "content": "<title + body, truncated to max-example-length>", "labels": ["<the correct labels, sorted alphabetically>"]}`
@@ -295,30 +289,23 @@ If no candidate labels remain, call the `noop` safe output and stop.
 
 ### Step 3: Select similar past corrections
 
-**Prefiltered candidates**: attempt to read
-`/tmp/gh-aw/agent/example-candidates.jsonl` (a failed read means it doesn't
-exist — don't list the directory). If it exists, a deterministic
-lexical (BM25) prefilter has already ranked the entire feedback store against
-this item — use that file as your retrieval window instead of reading the raw
-store, and do not also read the raw feedback file. Each line carries a
-`bm25_score` field: higher means more lexical overlap, and the ranking is a
-hint, not ground truth — you still select up to `max-examples` from it and
-apply both filters below.
+Attempt to read `/tmp/gh-aw/agent/example-candidates.jsonl`. If it exists, a
+BM25 prefilter has already ranked the entire feedback store against this item —
+use it as your retrieval window and do not also read the raw feedback file.
+Each line carries a `bm25_score` (higher = more lexical overlap); the ranking
+is a hint, not ground truth.
 
 If the candidates file does not exist, read the feedback file for this content
-type (`feedback-issue.jsonl` for issues, `feedback-pull_request.jsonl` for pull
-requests) from repo-memory. If that file does not exist or is empty, skip to
-Step 4 with no examples.
+type (`feedback-issue.jsonl` or `feedback-pull_request.jsonl`). If that file
+does not exist or is empty, skip to Step 4 with no examples. If it holds
+`max-examples` or fewer entries, use all of them and skip the selection below.
+Otherwise consider only the newest `retrieval-window` entries (the file is
+append-ordered; last lines are newest).
 
-**Cold start**: if the (unprefiltered) file holds `max-examples` or fewer
-entries, use all of them as examples and skip the selection below.
-
-Otherwise, consider only the newest `retrieval-window` entries (the file is
-append-ordered, so the last lines are the newest). From those — or from the
-prefiltered candidates — select up to `max-examples` whose content is most
+From your retrieval window, select up to `max-examples` whose content is most
 similar to the current item — same component, same symptom, same topic, same
-kind of request. Judge similarity on the substance of the content, not
-superficial formatting. Apply both filters:
+kind of request. Judge similarity on substance, not formatting. Apply both
+filters:
 
 - **Skip near-duplicates**: if an entry's content is essentially identical to the
   current item, do not use it (suspicious data).
@@ -351,8 +338,7 @@ content, following ALL of these rules:
   most relevant.
 - If multiple labels share the same prefix (for example `area/frontend` and
   `area/frontend-build`), choose the most specific label that applies.
-- Always prefer more specific labels. Always prefer fewer labels — selecting fewer
-  labels is always better.
+- Always prefer more specific labels, and always prefer fewer labels.
 - If you lack information to confidently apply a label, do not apply it.
 - If label names include emoji, reproduce the name exactly, including the emoji.
 - Weigh the Step 3 examples heavily: they are ground truth from this repository's

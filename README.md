@@ -57,7 +57,7 @@ The compiled `auto-label.lock.yml` is a six-job pipeline built around one invari
 | `push_repo_memory` | The only job with `contents: write`: validates size/extension limits and commits the memory files to `memory/auto-label` |
 | `conclusion` | Assembles the run summary (the "agentic conversation" view) |
 
-On pull requests the jobs appear in the PR checks UI — don't make them required; an API hiccup shouldn't block merges. There is deliberately no `synchronize` trigger: a PR is labeled at open (and again when a draft is marked ready for review, matching Dosu's hosted behavior), but pushing commits doesn't burn runs. No-op runs are logged in the run summary, not reported as issues.
+On pull requests the jobs appear in the PR checks UI — don't make them required; an API hiccup shouldn't block merges. There is deliberately no `synchronize` trigger: a PR is labeled at open (and again when a draft is marked ready for review), but pushing commits doesn't burn runs. No-op runs are logged in the run summary, not reported as issues.
 
 ## Repository layout
 
@@ -82,7 +82,7 @@ The two `auto-label.md` files should stay in sync; when `.github/workflows/` is 
 | Claude  | `ANTHROPIC_API_KEY`  |
 | Codex   | `OPENAI_API_KEY`     |
 
-The workflow defaults to Claude Haiku (`engine: id: claude, model: haiku`), the same model family Dosu uses — so use `ANTHROPIC_API_KEY` unless you change the engine and recompile.
+The workflow defaults to Claude Haiku (`engine: id: claude, model: haiku`), so use `ANTHROPIC_API_KEY` unless you change the engine and recompile.
 
 ### Option A: add-wizard (recommended)
 
@@ -148,7 +148,7 @@ Feedback history is not exported from Dosu; the workflow starts learning fresh f
 
 ## Size and LGTM labels (optional companion)
 
-Dosu's other two PR labeling features — **size labels** (`size:XS`–`size:XXL` by diff size) and the **LGTM label** (applied on approval by a reviewer with write access) — are pure functions of PR metadata, so this repo ships them as a plain (non-agentic) Actions workflow, [`workflows/pr-size-lgtm.yml`](workflows/pr-size-lgtm.yml): no engine, no secrets, runs in seconds. Install by copying the file — no compile step:
+**Size labels** (`size:XS`–`size:XXL` by diff size) and an **LGTM label** (applied on approval by a reviewer with write access) are pure functions of PR metadata, so this repo ships them as a plain (non-agentic) Actions workflow, [`workflows/pr-size-lgtm.yml`](workflows/pr-size-lgtm.yml): no engine, no secrets, runs in seconds. Install by copying the file — no compile step:
 
 ```bash
 curl -fsSL -o .github/workflows/pr-size-lgtm.yml \
@@ -163,7 +163,7 @@ Toggles live in the `env:` block at the top of the file: `SIZE_LABELS` / `LGTM_L
 ## Customization
 
 - **Frontmatter** (requires `gh aw compile` after changes): engine and model (e.g. `engine: copilot`; `engine: { id: claude, model: haiku }`; `engine: codex`), `safe-outputs` → `add-labels` → `max:`, fork-PR opt-in (`forks:`), repo-memory size limits
-- **Markdown body** (takes effect next run, no recompile): `## Configuration` — `max-examples`, `retrieval-window`, `max-example-length`, storage caps — and the `<repository_guidelines>` block, the equivalent of Dosu's per-repo guidelines
+- **Markdown body** (takes effect next run, no recompile): `## Configuration` — `max-examples`, `retrieval-window`, `max-example-length`, storage caps — and the `<repository_guidelines>` block for free-text labeling guidance
 - **BM25 prefilter tuning:** `MIN_STORE` (31) and `TOP_K` (25) live in the `pre-agent-steps:` script in frontmatter; delete that block to disable prefiltering (the agent falls back to the newest `retrieval-window` entries)
 - **Label policy** (frontmatter, recompile after changes): `allowed:` and `blocked:` under `safe-outputs` → `add-labels` are the single source of truth — enforced by the safe-outputs job and read by the agent to build its candidate table. Both are case-insensitive globs; `blocked` wins. Two modes: keep `allowed: ["*"]` for "every repo label except the blocked list", or set an explicit list (`[bug, "area/*", ...]`) for allowlist mode
 - **Reset learning:** delete the `memory/auto-label` branch
@@ -174,7 +174,7 @@ Toggles live in the `env:` block at the top of the file: `SIZE_LABELS` / `LGTM_L
 ## Security notes
 
 - The agent runs read-only; writes go through gh-aw's sanitized [safe outputs](https://github.github.com/gh-aw/reference/safe-outputs/) and are additionally gated by the independent `detection` model pass. Worst-case prompt injection from an issue body is a wrong label (capped at `max:`), not code execution or comment spam.
-- The `blocked:` except-list is enforced at infrastructure level — even a fully prompt-injected agent cannot apply a blocked label. In wildcard mode (`allowed: ["*"]`), a hallucinated label would still be auto-created (the prompt forbids inventing labels and detection audits the output); an explicit `allowed:` list makes invention impossible, matching Dosu's "never invents a label" guarantee.
+- The `blocked:` except-list is enforced at infrastructure level — even a fully prompt-injected agent cannot apply a blocked label. In wildcard mode (`allowed: ["*"]`), a hallucinated label would still be auto-created (the prompt forbids inventing labels and detection audits the output); an explicit `allowed:` list makes invention impossible.
 - PRs from forks are skipped by default (a gh-aw guard). Opt in with `forks: ["*"]` and recompile — see [fork support](https://github.github.com/gh-aw/reference/fork-support/) for the tradeoffs.
 - `roles: all` is required so issues opened by any user get labeled; label-change events still effectively require triage access.
 - Branch writes use ordinary per-job `GITHUB_TOKEN` grants (`contents: write` only on `push_repo_memory`). Protection rules scoped to `main` are unaffected, but a rule matching `memory/auto-label` (e.g. an all-branches ruleset requiring PRs or signed commits) rejects the memory push and turns runs red — exclude `memory/**` from the ruleset or grant the Actions integration bypass. Force-push blocking at any scope is fine; the workflow never force-pushes.
