@@ -38,6 +38,46 @@ tools:
 # ranked candidates to /tmp/gh-aw/agent/ (uploaded as a run artifact) so
 # retrieval is inspectable per run. Constants (MIN_STORE, TOP_K) live here.
 pre-agent-steps:
+  - name: Extract label policy for the agent
+    env:
+      WORKFLOW_NAME: ${{ github.workflow }}
+    run: |
+      python3 <<'SCRIPT'
+      import glob, json, os, re, sys
+
+      def bail(msg):
+          print(f"label policy: {msg} - agent will fall back to reading the workflow frontmatter")
+          sys.exit(0)
+
+      ws = os.environ.get("GITHUB_WORKSPACE", ".")
+      path = os.path.join(ws, ".github", "workflows", f"{os.environ.get('WORKFLOW_NAME','')}.md")
+      if not os.path.exists(path):
+          hits = [p for p in glob.glob(os.path.join(ws, ".github", "workflows", "*.md"))
+                  if "add-labels:" in open(p).read()]
+          if len(hits) != 1:
+              bail(f"could not locate workflow source ({len(hits)} candidates)")
+          path = hits[0]
+
+      text = open(path).read()
+      m = re.match(r"^---\n(.*?)\n---\n", text, re.S)
+      if not m:
+          bail("no frontmatter found")
+      fm = m.group(1)
+      policy = {}
+      for key in ("allowed", "blocked"):
+          km = re.search(rf"^\s*{key}:\s*(\[.*\])\s*$", fm, re.M)
+          if not km:
+              bail(f"no {key}: list found in frontmatter")
+          try:
+              policy[key] = json.loads(km.group(1))
+          except json.JSONDecodeError:
+              bail(f"could not parse {key}: list")
+      os.makedirs("/tmp/gh-aw/agent", exist_ok=True)
+      out = "/tmp/gh-aw/agent/label-policy.json"
+      with open(out, "w") as f:
+          json.dump(policy, f)
+      print(f"label policy: wrote {policy} to {out}")
+      SCRIPT
   - name: BM25 prefilter of feedback examples
     run: |
       python3 <<'SCRIPT'
@@ -169,11 +209,14 @@ section when changing policy (keep the names unchanged in later steps).
 
 **Label policy** lives in this workflow's YAML frontmatter under
 `safe-outputs` → `add-labels` — the `allowed:` and `blocked:` lists (case-insensitive
-globs; `blocked` wins over `allowed`). At the start of every run, read those two
-lists from this workflow's source file, checked out at
-`.github/workflows/auto-label.md` (adjust if the file was renamed). A label is
-**selectable** when it matches at least one `allowed` pattern and no `blocked`
-pattern. Selectable labels are the only labels you may apply or learn from.
+globs; `blocked` wins over `allowed`). A setup step extracts them to
+`/tmp/gh-aw/agent/label-policy.json` — read that file at the start of every run
+(do not read the workflow source file unless label-policy.json is missing; your
+instructions are already in this prompt). A label is **selectable** when it
+matches at least one `allowed` pattern and no `blocked` pattern. Selectable
+labels are the only labels you may apply or learn from. The per-run cap on
+applied labels is `max:` in the same frontmatter block; after changing any of
+these, run `gh aw compile`.
 
 | Parameter | Meaning | Default |
 | --------- | ------- | ------- |
@@ -189,10 +232,6 @@ labeling; if relevant, apply it when selecting labels.
 
 <repository_guidelines>
 </repository_guidelines>
-
-**Write limits (frontmatter, not duplicated here):** the maximum labels applied per
-run is set under `safe-outputs` → `add-labels` → `max:` in the YAML frontmatter.
-After changing it, run `gh aw compile`.
 
 ## Memory files
 
