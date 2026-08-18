@@ -12,7 +12,7 @@ It is an open-source replication of [Dosu](https://dosu.dev)'s hosted auto-label
 - Only learns from corrections to items it labeled itself, and ignores bot label changes
 - Never removes labels and never re-labels an item after opening; human labeling always wins
 - Write volume is capped by compiled `safe-outputs` (`add-labels` → `max:`, default 5 per item)
-- Also comes with separate non-LLM workflows for size labels and LGTM labelling
+- Also comes with a separate non-LLM workflow for size, LGTM, and auto-merge labels
 
 ## Table of contents
 
@@ -21,7 +21,7 @@ It is an open-source replication of [Dosu](https://dosu.dev)'s hosted auto-label
 - [Repository layout](#repository-layout)
 - [Installation](#installation)
 - [Migrating from Dosu's auto-labelling](#migrating-from-dosus-auto-labelling)
-- [Size and LGTM labels (optional companion)](#size-and-lgtm-labels-optional-companion)
+- [Size, LGTM, and auto-merge labels (optional companion)](#size-lgtm-and-auto-merge-labels-optional-companion)
 - [Customization](#customization)
 - [Security notes](#security-notes)
 - [Tips](#tips)
@@ -151,7 +151,7 @@ committing so I can review — and remind me to add the ANTHROPIC_API_KEY secret
 off Dosu's auto-labelling for this repo.
 ```
 
-To migrate by hand, follow [`agentic-installation.md`](agentic-installation.md) directly. Afterward, turn off Dosu's auto-labelling so the two systems don't label the same items: in [app.dosu.dev](https://app.dosu.dev) open **Agents**, select the repo's GitHub Agent, and disable **Auto-Label Issues** and **Auto-Label Pull Requests** (deselecting every allowed label is equivalent; this also stops Dosu's correction capture). If you used Dosu's **Add Size Labels** or **Add LGTM Label**, you can also install the [companion workflow](#size-and-lgtm-labels-optional-companion) as their replacement. See [Dosu's auto-labeling docs](https://app.dosu.dev/documents/19023667-75d8-48b4-ae7c-dff60fdb7219).
+To migrate by hand, follow [`agentic-installation.md`](agentic-installation.md) directly. Afterward, turn off Dosu's auto-labelling so the two systems don't label the same items: in [app.dosu.dev](https://app.dosu.dev) open **Agents**, select the repo's GitHub Agent, and disable **Auto-Label Issues** and **Auto-Label Pull Requests** (deselecting every allowed label is equivalent; this also stops Dosu's correction capture). If you used Dosu's **Add Size Labels** or **Add LGTM Label**, you can also install the [companion workflow](#size-lgtm-and-auto-merge-labels-optional-companion) as their replacement. See [Dosu's auto-labeling docs](https://app.dosu.dev/documents/19023667-75d8-48b4-ae7c-dff60fdb7219).
 
 | Concept | auto-label |
 | --- | --- |
@@ -165,19 +165,19 @@ To migrate by hand, follow [`agentic-installation.md`](agentic-installation.md) 
 
 Feedback history is not exported from Dosu; the workflow starts learning fresh from its first correction.
 
-## Size and LGTM labels (optional companion)
+## Size, LGTM, and auto-merge labels (optional companion)
 
-**Size labels** (`size:XS`–`size:XXL` by diff size) and an **LGTM label** (applied on approval by a reviewer with write access) are pure functions of PR metadata, so this repo ships them as a plain (non-agentic) Actions workflow, [`workflows/pr-size-lgtm.yml`](workflows/pr-size-lgtm.yml). It needs no AI engine or secrets and finishes in seconds. Install by copying the file (there is no compile step):
+**Size labels** (`size:XS`–`size:XXL` by diff size), an **LGTM label** (applied on approval by a reviewer with write access), and an **auto-merge label** (mirrors whether GitHub auto-merge or the merge queue is armed on the PR) are pure functions of PR metadata, so this repo ships them as a plain (non-agentic) Actions workflow, [`workflows/pr-labels.yml`](workflows/pr-labels.yml). It needs no AI engine or secrets and finishes in seconds. Install by copying the file (there is no compile step):
 
 ```bash
-curl -fsSL -o .github/workflows/pr-size-lgtm.yml \
-  https://raw.githubusercontent.com/dosu-ai/auto-label/main/workflows/pr-size-lgtm.yml
-git add .github/workflows/pr-size-lgtm.yml
-git commit -m "Add PR size + LGTM labels companion workflow"
+curl -fsSL -o .github/workflows/pr-labels.yml \
+  https://raw.githubusercontent.com/dosu-ai/auto-label/main/workflows/pr-labels.yml
+git add .github/workflows/pr-labels.yml
+git commit -m "Add PR labels companion workflow"
 git push
 ```
 
-Toggles live in the `env:` block at the top of the file: `SIZE_LABELS` / `LGTM_LABEL` per feature, plus size thresholds, label names, and the excluded-file globs (lockfiles and generated code don't count toward size). Size labels recompute on every push and swap rather than stack; fork PRs are covered via `pull_request_target`, which is safe here only because the workflow never checks out or executes PR code; keep it that way if you edit it. LGTM reconciles from the full review state, so it's removed again if the qualifying approval is dismissed. The main workflow's `blocked:` defaults include `size:*` and `*lgtm*` so mechanical labels are never applied by the learner or treated as corrections — keep those entries if you run this companion or any other size/LGTM bot.
+Toggles live in the `env:` block at the top of the file: `SIZE_LABELS` / `LGTM_LABEL` / `AUTO_MERGE_LABEL` per feature, plus size thresholds, label names, and the excluded-file globs (lockfiles and generated code don't count toward size). Size labels recompute on every push and swap rather than stack; fork PRs are covered via `pull_request_target`, which is safe here only because the workflow never checks out or executes PR code; keep it that way if you edit it. LGTM reconciles from the full review state, so it's removed again if the qualifying approval is dismissed, and the auto-merge label reconciles from the PR's current auto-merge state, so a missed event self-heals on the next. The main workflow's `blocked:` defaults include `size:*`, `*lgtm*`, and `*auto-merge*` so mechanical labels are never applied by the learner or treated as corrections — keep those entries if you run this companion or any similar bot.
 
 ## Customization
 
@@ -206,7 +206,7 @@ Toggles live in the `env:` block at the top of the file: `SIZE_LABELS` / `LGTM_L
 
 ## Uninstall
 
-Delete `.github/workflows/auto-label.md` and `.github/workflows/auto-label.lock.yml` (and `pr-size-lgtm.yml` if you installed the companion), commit, and optionally delete the `memory/auto-label` branch to remove the learned corrections.
+Delete `.github/workflows/auto-label.md` and `.github/workflows/auto-label.lock.yml` (and `pr-labels.yml` if you installed the companion), commit, and optionally delete the `memory/auto-label` branch to remove the learned corrections.
 
 ## Additional Resources
 

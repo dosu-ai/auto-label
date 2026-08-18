@@ -1,6 +1,6 @@
-# Companion workflow to auto-label: deterministic PR size labels and LGTM label.
-# No AI engine, no secrets, runs in seconds. Install by copying this file to
-# .github/workflows/ — no compile step needed.
+# Companion workflow to auto-label: deterministic PR size labels, LGTM label,
+# and auto-merge label. No AI engine, no secrets, runs in seconds. Install by
+# copying this file to .github/workflows/ — no compile step needed.
 #
 # Toggles and thresholds live in the `env:` block below.
 #
@@ -9,12 +9,13 @@
 # code — it reads PR metadata and writes labels. Never add a checkout step or
 # run anything from the PR branch here.
 
-name: pr-size-lgtm
-run-name: "pr-size-lgtm: PR #${{ github.event.pull_request.number }}"
+name: pr-labels
+run-name: "pr-labels: PR #${{ github.event.pull_request.number }}"
 
 on:
   pull_request_target:
-    types: [opened, synchronize]
+    types:
+      [opened, synchronize, auto_merge_enabled, auto_merge_disabled, enqueued, dequeued]
   pull_request_review:
     types: [submitted, dismissed]
 
@@ -27,9 +28,11 @@ env:
   # Feature toggles
   SIZE_LABELS: "true"
   LGTM_LABEL: "true"
+  AUTO_MERGE_LABEL: "true"
   # Label naming
   LGTM_LABEL_NAME: "LGTM"
   SIZE_LABEL_PREFIX: "size:"
+  AUTO_MERGE_LABEL_NAME: "auto-merge"
   # Size buckets: total changed lines (additions + deletions) strictly below
   # the threshold falls in that bucket; at or above SIZE_XL is XXL.
   SIZE_XS: "10"
@@ -43,7 +46,7 @@ env:
 
 jobs:
   size:
-    if: github.event_name == 'pull_request_target'
+    if: github.event_name == 'pull_request_target' && contains(fromJSON('["opened", "synchronize"]'), github.event.action)
     runs-on: ubuntu-latest
     # Per-job concurrency (not workflow-level): size and lgtm respond to
     # different events and must never cancel each other's in-flight work.
@@ -152,6 +155,44 @@ jobs:
               await github.rest.issues.addLabels({ owner, repo, issue_number: pr.number, labels: [name] });
               core.info(`applied ${name}`);
             } else if (!approved && has) {
+              await github.rest.issues.removeLabel({ owner, repo, issue_number: pr.number, name })
+                .catch(e => core.warning(`remove ${name}: ${e.message}`));
+              core.info(`removed ${name}`);
+            }
+
+  auto-merge:
+    if: github.event_name == 'pull_request_target' && contains(fromJSON('["auto_merge_enabled", "auto_merge_disabled", "enqueued", "dequeued"]'), github.event.action)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pr-automerge-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - name: Reconcile auto-merge label
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v8
+        with:
+          script: |
+            if (process.env.AUTO_MERGE_LABEL !== 'true') { core.info('auto-merge label disabled'); return; }
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const name = process.env.AUTO_MERGE_LABEL_NAME || 'auto-merge';
+
+            // Reconcile from current state rather than mirroring the single
+            // event: auto_merge is non-null exactly while auto-merge (or the
+            // merge queue) is armed, so a missed event self-heals on the next.
+            const armed = pr.auto_merge != null || context.payload.action === 'enqueued';
+
+            const live = await github.paginate(github.rest.issues.listLabelsOnIssue,
+              { owner, repo, issue_number: pr.number, per_page: 100 });
+            const has = live.some(l => l.name === name);
+            core.info(`auto-merge armed: ${armed}; currently labeled: ${has}`);
+
+            if (armed && !has) {
+              await github.rest.issues.createLabel({ owner, repo, name,
+                  color: 'FFA500', description: 'Auto-merge or merge queue is enabled' })
+                .catch(e => { if (e.status !== 422) throw e; });
+              await github.rest.issues.addLabels({ owner, repo, issue_number: pr.number, labels: [name] });
+              core.info(`applied ${name}`);
+            } else if (!armed && has) {
               await github.rest.issues.removeLabel({ owner, repo, issue_number: pr.number, name })
                 .catch(e => core.warning(`remove ${name}: ${e.message}`));
               core.info(`removed ${name}`);

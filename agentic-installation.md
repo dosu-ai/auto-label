@@ -53,13 +53,14 @@ expressed as two case-insensitive glob lists in frontmatter (`safe-outputs` →
 
 | Setting | Dosu | auto-label | Where it lives |
 | --- | --- | --- | --- |
-| Label set | Allowlist in Agent settings | `allowed:` (default `["*"]`) + `blocked:` (default: `*stale*`, `*help wanted*`, `*agentic-workflows*`, `size:*`, `*lgtm*`) | YAML frontmatter → `safe-outputs` → `add-labels` |
+| Label set | Allowlist in Agent settings | `allowed:` (default `["*"]`) + `blocked:` (default: `*stale*`, `*help wanted*`, `*agentic-workflows*`, `size:*`, `*lgtm*`, `*auto-merge*`) | YAML frontmatter → `safe-outputs` → `add-labels` |
 | Guidelines | Agent settings free text | `<repository_guidelines>` block | Markdown body |
 | Surfaces (issues/PRs) | Toggles in Agent settings | `on:` triggers | YAML frontmatter |
 | Max labels per item | — | `safe-outputs` → `add-labels` → `max:` (default 5) | YAML frontmatter |
 | Learned corrections | Dosu's database | `memory/auto-label` branch (starts empty) | Managed automatically |
-| Size labels | Add Size Labels toggle | Companion workflow, `SIZE_LABELS` env toggle | `pr-size-lgtm.yml` (plain Actions, Step 5) |
-| LGTM label | Add LGTM Label toggle | Companion workflow, `LGTM_LABEL` env toggle | `pr-size-lgtm.yml` (plain Actions, Step 5) |
+| Size labels | Add Size Labels toggle | Companion workflow, `SIZE_LABELS` env toggle | `pr-labels.yml` (plain Actions, Step 5) |
+| LGTM label | Add LGTM Label toggle | Companion workflow, `LGTM_LABEL` env toggle | `pr-labels.yml` (plain Actions, Step 5) |
+| Auto-merge label | — (no Dosu toggle) | Companion workflow, `AUTO_MERGE_LABEL` env toggle | `pr-labels.yml` (plain Actions, Step 5) |
 
 Mapping `selected_labels` (both modes require recompile):
 
@@ -125,8 +126,9 @@ Open `.github/workflows/auto-label.md`.
 
 Follow the mapping rules above. Do not remove the defaults from `blocked:`:
 `*stale*` prevents fighting stale bots, `*agentic-workflows*` keeps the workflow off
-issues opened by other agentic workflows, and `size:*` / `*lgtm*` keep mechanical PR
-labels (from the Step 5 companion or any similar bot) out of the learning data.
+issues opened by other agentic workflows, and `size:*` / `*lgtm*` / `*auto-merge*`
+keep mechanical PR labels (from the Step 5 companion or any similar bot) out of the
+learning data.
 
 **B. Guidelines — markdown body, `<repository_guidelines>` block:**
 
@@ -178,12 +180,12 @@ Only if the user had **Add Size Labels** or **Add LGTM Label** enabled in Dosu
 plain (non-agentic) Actions workflow that needs no engine, secrets, or compile step:
 
 ```bash
-curl -fsSL -o .github/workflows/pr-size-lgtm.yml \
-  https://raw.githubusercontent.com/dosu-ai/auto-label/main/workflows/pr-size-lgtm.yml
+curl -fsSL -o .github/workflows/pr-labels.yml \
+  https://raw.githubusercontent.com/dosu-ai/auto-label/main/workflows/pr-labels.yml
 ```
 
-Then set `SIZE_LABELS` and `LGTM_LABEL` in the file's `env:` block to `"true"` or
-`"false"` to match the user's settings. Do not add a checkout step to this workflow:
+Then set `SIZE_LABELS`, `LGTM_LABEL`, and `AUTO_MERGE_LABEL` in the file's `env:`
+block to `"true"` or `"false"` to match the user's settings. Do not add a checkout step to this workflow:
 it uses `pull_request_target` and is safe only while it never executes PR code.
 
 ### Step 6 — Configure the engine secret

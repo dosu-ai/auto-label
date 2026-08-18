@@ -205,7 +205,7 @@ safe-outputs:
     allowed: ["*"]
     # blocked: the except-list, evaluated BEFORE allowed. These labels are
     # never applied and never learned from.
-    blocked: ["*stale*", "*help wanted*", "*agentic-workflows*", "size:*", "*lgtm*"]
+    blocked: ["*stale*", "*help wanted*", "*agentic-workflows*", "size:*", "*lgtm*", "*auto-merge*"]
   noop:
     # No-op runs are frequent for this workflow (every human label change on an
     # item it didn't label). Keep them out of the issue tracker; see run logs.
