@@ -98,6 +98,7 @@ My settings:
 - guidelines: "Prefer area/* labels; only use `question` when no other label fits."
 - size labels: enabled
 - LGTM label: enabled
+- auto-merge label: disabled
 
 Use the Claude engine. Install non-interactively, apply my settings, then stop before
 committing so I can review — and remind me to add the ANTHROPIC_API_KEY secret.
@@ -145,6 +146,7 @@ Carry over my existing Dosu auto-label settings so behavior stays the same. My s
 - guidelines: "Prefer area/* labels; only use `question` when no other label fits."
 - size labels: enabled
 - LGTM label: enabled
+- auto-merge label: disabled
 
 Use the Claude engine. Install non-interactively, map my settings, then stop before
 committing so I can review — and remind me to add the ANTHROPIC_API_KEY secret and turn
